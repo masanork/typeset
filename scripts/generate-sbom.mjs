@@ -22,7 +22,7 @@ const repoRoot = resolve(new URL("..", import.meta.url).pathname);
 
 function parseArgs(argv) {
   const opts = {
-    packageName: "sorane-mark",
+    packageName: "sorane-typeset",
     workspaceMode: false,
     features: "",
     noDefaultFeatures: false,

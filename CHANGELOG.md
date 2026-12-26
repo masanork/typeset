@@ -1,0 +1,15 @@
+# Changelog
+
+All notable changes to `sorane-typeset` and `@sorane/typeset` are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## Unreleased
+
+- Extracted `sorane-typeset`, `@sorane/typeset`, legislative typesetting fixtures, and CSS Paged Media conformance specs from [`sorane-dev/mark`](https://github.com/sorane-dev/mark) into a dedicated repository (`sorane-dev/typeset`) with preserved git history, standalone `Cargo.lock`, and independent CI/release/crates.io workflows.
+- Updated `dev-dependencies` from `sorane-gov-xml` `0.12` to `sorane-xml` `0.13` and decoupled `sorane-mark` to a crates.io dependency (`0.14`).
+
+## [0.3.1] - 2026-12-25
+
+- `font` / `pdf` / `layout`: Added `hardened_usvg_options` blocking local filesystem reads via `<image href="...">` and nested SVG/SVGZ data URIs while allowing bounded inline raster images up to 8 MiB.
+- `webpub`: Added `canonicalize`-based directory containment and regular-file validation in `resolve_contained_file` to prevent symlink escapes.
+- `math`: Bounded MathML recursion depth (`MAX_MATHML_DEPTH = 128`) and converted `find_math_node` to iterative traversal.
+- Prior release history (v0.1.0–v0.3.1) is preserved in [`sorane-dev/mark/CHANGELOG.md`](https://github.com/sorane-dev/mark/blob/main/CHANGELOG.md) and in this repository's git log.

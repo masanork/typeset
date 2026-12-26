@@ -1,0 +1,24 @@
+# soraneTypeset
+
+A browser-independent, deterministic, Pure Rust CSS Paged Media typesetting and PDF engine (`MIT OR Apache-2.0`).
+
+See [`crates/sorane-typeset/README.md`](crates/sorane-typeset/README.md) for the full feature matrix, Rust library usage, CLI examples, and `@sorane/typeset` WebAssembly bindings, and [`docs/css-typesetting-spec.md`](docs/css-typesetting-spec.md) for the normative CSS Paged Media subset specification.
+
+## Quick Commands
+
+```sh
+# Render Markdown or HTML to deterministic PDF
+cargo run --locked -p sorane-typeset --features cli -- --auto-fonts --highlight --page-size A4 -o page.pdf page.md
+
+# Build @sorane/typeset (full & compact) WebAssembly bundles
+crates/sorane-typeset/wasm/build.sh dist/sorane-typeset-wasm
+```
+
+## Related Repositories
+
+- [`sorane-dev/mark`](https://github.com/sorane-dev/mark) — `sorane-mark` Markdown renderer, semantic specs, LSP, and live preview
+- [`sorane-dev/xml`](https://github.com/sorane-dev/xml) — `sorane-xml` clean-room XML security auditor, CDR disarming, pure-Rust XSLT 1.0 renderer, and signature verifier
+
+## License
+
+Licensed under either the [MIT license](LICENSE-MIT) or the [Apache License, Version 2.0](LICENSE-APACHE), at your option.

@@ -1,0 +1,11 @@
+[workspace]
+members = ["crates/sorane-typeset"]
+resolver = "3"
+
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

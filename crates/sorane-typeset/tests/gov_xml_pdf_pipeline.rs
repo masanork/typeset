@@ -6,13 +6,13 @@ use hayro::{
     RenderCache, RenderSettings, hayro_interpret::InterpreterSettings, hayro_syntax::Pdf, render,
     vello_cpu::color::palette::css::WHITE,
 };
-use sorane_gov_xml::{
-    PureRustXslt1Engine, SandboxOptions, XsltOptions, inspect, render_official_package,
-};
 use sorane_typeset::{
     font::{FontBundle, FontRole},
     pdf::PdfOptions,
     render_html_to_pdf,
+};
+use sorane_xml::{
+    PureRustXslt1Engine, SandboxOptions, XsltOptions, inspect, render_official_package,
 };
 
 fn load_test_fonts() -> FontBundle {

@@ -607,26 +607,86 @@ fn gate5_vertical_ja_book_tounicode_and_ivs_extraction() {
 fn gate5_dogfood_diagrams_v05_and_soranedocs_security_blocks() {
     let fonts = load_deterministic_fonts();
 
-    // 1. Regression check for `.sorane-link-card` Flex QR SVG overlap in diagrams-and-charts.md.
-    let (diag_tree, diag_pdf) = render_md_doc(
-        "examples/diagrams-and-charts.md",
-        "A4",
-        WritingMode::Horizontal,
-        true,
-        &fonts,
-    );
-    assert_fragment_tree_invariants("diagrams-and-charts", &diag_tree);
+    // 1. Regression check for `.sorane-link-card` Flex QR SVG overlap.
+    let link_card_md = r##"# Diagram & Link Card Regression
+
+```link
+url: https://sorane.dev/docs/typesetting
+title: soraneTypeset Pure Rust CSS Paged Media
+description: Deterministic horizontal and vertical Japanese PDF rendering with inline QR card.
+qr: true
+```
+
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="48" viewBox="0 0 160 48">
+  <rect x="2" y="2" width="156" height="44" rx="6" fill="#eef4ff" stroke="#2f5ea8" stroke-width="2"/>
+  <text x="80" y="29" font-size="12" text-anchor="middle" fill="#1b3a6d">Vector Diagram</text>
+</svg>
+```
+"##;
+    let link_card_html = render_standalone(
+        link_card_md,
+        &RenderOptions {
+            heading_ids: HeadingIds::Docs,
+            footnotes: FootnoteMode::InlinePaged,
+            sectionize: true,
+            highlight_code: true,
+            ..RenderOptions::default()
+        },
+        None,
+        &StandaloneOptions {
+            page_size: Some("A4".to_owned()),
+            writing_mode: WritingMode::Horizontal,
+            paged_footnotes_css: true,
+            print_styles: true,
+            ..StandaloneOptions::default()
+        },
+    )
+    .expect("render link card markdown");
+    let (diag_tree, diag_pdf) =
+        render_html_to_pdf(&link_card_html, &[], &fonts, &PdfOptions::default())
+            .expect("render link card PDF");
+    assert_fragment_tree_invariants("link-card-and-svg", &diag_tree);
     rasterize_pages(&diag_pdf, Some("diagrams"));
 
-    // 2. v05-machine-readable.md
-    let (v05_tree, v05_pdf) = render_md_doc(
-        "examples/v05-machine-readable.md",
-        "A4",
-        WritingMode::Horizontal,
-        true,
-        &fonts,
-    );
-    assert_fragment_tree_invariants("v05-machine-readable", &v05_tree);
+    // 2. Multi-section specification table & code regression
+    let spec_md = r#"---
+title: Machine-Readable Specification Sample
+---
+
+# Specification Overview
+
+| Artifact | Profile | Status |
+| --- | --- | --- |
+| Document IR | `sorane-mark` | Verified |
+| Paged PDF | `sorane-typeset` | Verified |
+
+```json
+{"schema": "https://sorane.dev/spec.json", "version": "1.0.0"}
+```
+"#;
+    let spec_html = render_standalone(
+        spec_md,
+        &RenderOptions {
+            heading_ids: HeadingIds::Docs,
+            footnotes: FootnoteMode::InlinePaged,
+            sectionize: true,
+            highlight_code: true,
+            ..RenderOptions::default()
+        },
+        None,
+        &StandaloneOptions {
+            page_size: Some("A4".to_owned()),
+            writing_mode: WritingMode::Horizontal,
+            paged_footnotes_css: true,
+            print_styles: true,
+            ..StandaloneOptions::default()
+        },
+    )
+    .expect("render spec markdown");
+    let (v05_tree, v05_pdf) = render_html_to_pdf(&spec_html, &[], &fonts, &PdfOptions::default())
+        .expect("render spec PDF");
+    assert_fragment_tree_invariants("spec-sample", &v05_tree);
     rasterize_pages(&v05_pdf, None);
 
     // 3. 03-soranedocs-compat.md (includes resolved security blocks & ::: bibliography ja-JP)
@@ -647,18 +707,15 @@ fn gate5_dogfood_diagrams_v05_and_soranedocs_security_blocks() {
     }
     rasterize_pages(&compat_pdf, Some("compat"));
 
-    // 4. Long-form docs/sorane-mark-guide.md
+    // 4. Long-form docs/css-typesetting-spec.md
     let (guide_tree, guide_pdf) = render_md_doc(
-        "docs/sorane-mark-guide.md",
+        "docs/css-typesetting-spec.md",
         "A4",
         WritingMode::Horizontal,
         true,
         &fonts,
     );
-    assert!(
-        guide_tree.pages.len() >= 15,
-        "guide should span >= 15 pages"
-    );
-    assert_fragment_tree_invariants("sorane-mark-guide", &guide_tree);
+    assert!(guide_tree.pages.len() >= 10, "spec should span >= 10 pages");
+    assert_fragment_tree_invariants("css-typesetting-spec", &guide_tree);
     rasterize_pages(&guide_pdf, None);
 }
