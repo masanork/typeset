@@ -89,7 +89,7 @@ pub struct FontFaceEntry {
     pub weight: u16,
     /// Whether this face represents an italic or oblique style.
     pub italic: bool,
-    /// Raw TTF/OTF/TTC font bytes.
+    /// Raw TTF/OTF/TTC font bytes (decoded from WOFF/WOFF2 if supplied in those containers).
     pub data: Arc<Vec<u8>>,
     /// Collection face index (`0` for standalone fonts).
     pub face_index: u32,
@@ -296,6 +296,18 @@ fn styled_role_priority(bold: bool, italic: bool, mono: bool) -> &'static [FontR
     }
 }
 
+fn decode_font_container(bytes: Vec<u8>) -> Result<Vec<u8>, TypesetError> {
+    if bytes.starts_with(b"wOFF") {
+        wuff::decompress_woff1(&bytes)
+            .map_err(|e| TypesetError::FontLoad(format!("invalid WOFF font: {e:?}")))
+    } else if bytes.starts_with(b"wOF2") {
+        wuff::decompress_woff2(&bytes)
+            .map_err(|e| TypesetError::FontLoad(format!("invalid WOFF2 font: {e:?}")))
+    } else {
+        Ok(bytes)
+    }
+}
+
 impl FontBundle {
     /// Create an empty font bundle.
     pub fn new() -> Self {
@@ -307,7 +319,7 @@ impl FontBundle {
         self.faces.len()
     }
 
-    /// Validate and register a TTF/OTF/TTC font face from raw bytes under a semantic [`FontRole`].
+    /// Validate and register a TTF/OTF/TTC/WOFF/WOFF2 font face from raw bytes under a semantic [`FontRole`].
     pub fn add_font(
         &mut self,
         role: FontRole,
@@ -318,7 +330,7 @@ impl FontBundle {
         self.push_font_entry(role, None, weight, italic, bytes, face_index)
     }
 
-    /// Validate and register a TTF/OTF/TTC font face under an explicit CSS `font-family` name,
+    /// Validate and register a TTF/OTF/TTC/WOFF/WOFF2 font face under an explicit CSS `font-family` name,
     /// weight (`100..=900`), and italic flag.
     pub fn add_named_font(
         &mut self,
@@ -447,6 +459,7 @@ impl FontBundle {
         bytes: Vec<u8>,
         face_index: u32,
     ) -> Result<FontId, TypesetError> {
+        let bytes = decode_font_container(bytes)?;
         let font_ref = FontRef::from_index(&bytes, face_index)
             .map_err(|e| TypesetError::FontLoad(format!("invalid font face {face_index}: {e}")))?;
         let metrics = font_ref.metrics(Size::unscaled(), LocationRef::default());
@@ -1110,5 +1123,113 @@ mod svg_security_tests {
             has_any_image_node(tree_png.root()),
             "hardened_usvg_options should still allow inline raster PNG data URIs"
         );
+    }
+}
+
+#[cfg(test)]
+mod woff_tests {
+    use super::*;
+    use crate::css::parse_stylesheet;
+
+    const MINIMAL_WOFF2_B64: &str = "d09GMgABAAAAAACgAAkAAAAAAYgAAABeAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACTKAAE2AiQDBMsEBCAFJAcgG+kA+B8JdgzlGyZl/CEOI/7ndm9/ZSAIS0ZrsBt6lT7z3ODQoyDxgEqDL97/ZIosvgoABA5ElODQXWga7OyCAPCe+qkPAACyGgCEujelkwUIQvKYSvoQE484z6YKCg==";
+
+    fn pack_sfnt_to_woff1_uncompressed(sfnt: &[u8]) -> Vec<u8> {
+        let num_tables = u16::from_be_bytes([sfnt[4], sfnt[5]]);
+        let flavor = &sfnt[0..4];
+        let dir_end = 12 + usize::from(num_tables) * 16;
+
+        let mut tables = Vec::with_capacity(usize::from(num_tables));
+        let mut total_sfnt_size = dir_end;
+        for i in 0..usize::from(num_tables) {
+            let rec = &sfnt[12 + i * 16..12 + (i + 1) * 16];
+            let tag = &rec[0..4];
+            let checksum = &rec[4..8];
+            let offset = u32::from_be_bytes([rec[8], rec[9], rec[10], rec[11]]) as usize;
+            let length = u32::from_be_bytes([rec[12], rec[13], rec[14], rec[15]]) as usize;
+            let data = &sfnt[offset..offset + length];
+            let padded_len = (length + 3) & !3;
+            total_sfnt_size += padded_len;
+            tables.push((tag, checksum, data, padded_len));
+        }
+
+        let woff_dir_start = 44usize;
+        let mut data_offset = woff_dir_start + usize::from(num_tables) * 20;
+        let total_len = data_offset + tables.iter().map(|t| t.3).sum::<usize>();
+
+        let mut out = Vec::with_capacity(total_len);
+        out.extend_from_slice(b"wOFF");
+        out.extend_from_slice(flavor);
+        out.extend_from_slice(&(total_len as u32).to_be_bytes());
+        out.extend_from_slice(&num_tables.to_be_bytes());
+        out.extend_from_slice(&0u16.to_be_bytes()); // reserved
+        out.extend_from_slice(&(total_sfnt_size as u32).to_be_bytes());
+        out.extend_from_slice(&1u16.to_be_bytes()); // majorVersion
+        out.extend_from_slice(&0u16.to_be_bytes()); // minorVersion
+        out.extend_from_slice(&[0u8; 20]); // metaOffset..privLength
+
+        for &(tag, checksum, data, padded_len) in &tables {
+            out.extend_from_slice(tag);
+            out.extend_from_slice(&(data_offset as u32).to_be_bytes());
+            out.extend_from_slice(&(data.len() as u32).to_be_bytes()); // compLength == origLength
+            out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            out.extend_from_slice(checksum);
+            data_offset += padded_len;
+        }
+        for &(_, _, data, padded_len) in &tables {
+            out.extend_from_slice(data);
+            out.resize(out.len() + (padded_len - data.len()), 0);
+        }
+        out
+    }
+
+    #[test]
+    fn add_font_and_font_face_support_woff2_and_woff1() {
+        let woff2_bytes = BASE64_STANDARD.decode(MINIMAL_WOFF2_B64).unwrap();
+        let mut bundle = FontBundle::new();
+        let id = bundle
+            .add_font(FontRole::Regular, woff2_bytes, 0)
+            .expect("WOFF2 font should decode and register");
+        let entry = &bundle.faces()[id.0];
+        assert_eq!(entry.units_per_em, 1000.0);
+        assert!(entry.open_type_families.contains(&"testwoff2".to_owned()));
+
+        // Re-wrap the decoded SFNT into WOFF1 and verify FontBundle decodes it identically.
+        let woff1_bytes = pack_sfnt_to_woff1_uncompressed(&entry.data);
+        let id1 = bundle
+            .add_font(FontRole::Bold, woff1_bytes, 0)
+            .expect("WOFF1 font should decode and register");
+        assert_eq!(bundle.faces()[id1.0].units_per_em, 1000.0);
+        assert!(
+            bundle.faces()[id1.0]
+                .open_type_families
+                .contains(&"testwoff2".to_owned())
+        );
+
+        // Verify @font-face data:font/woff2;base64,... works through with_stylesheet_font_faces.
+        let css = format!(
+            "@font-face {{ font-family: \"EmbeddedWoff2\"; font-weight: 700; src: url(\"data:font/woff2;base64,{MINIMAL_WOFF2_B64}\") format(\"woff2\"); }}"
+        );
+        let sheet = parse_stylesheet(&css);
+        let augmented = FontBundle::new().with_stylesheet_font_faces(&sheet);
+        assert_eq!(augmented.len(), 1);
+        assert_eq!(
+            augmented.faces()[0].family.as_deref(),
+            Some("embeddedwoff2")
+        );
+        assert_eq!(augmented.faces()[0].weight, 700);
+    }
+
+    #[test]
+    fn invalid_woff_and_woff2_return_font_load_error() {
+        let mut bundle = FontBundle::new();
+        let err1 = bundle
+            .add_font(FontRole::Regular, b"wOFFbad".to_vec(), 0)
+            .unwrap_err();
+        assert!(matches!(err1, TypesetError::FontLoad(_)));
+
+        let err2 = bundle
+            .add_font(FontRole::Regular, b"wOF2bad".to_vec(), 0)
+            .unwrap_err();
+        assert!(matches!(err2, TypesetError::FontLoad(_)));
     }
 }

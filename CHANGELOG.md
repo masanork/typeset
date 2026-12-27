@@ -2,6 +2,10 @@
 
 All notable changes to `sorane-typeset` and `@sorane/typeset` are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- `font`: Added pure-Rust WOFF and WOFF2 font container decoding (`wuff` `0.2`) in `FontBundle::add_font`, `FontBundle::add_named_font`, inline `@font-face` `data:` URIs, CLI, and `@sorane/typeset` WebAssembly bindings.
+
 ## [0.3.2] - 2026-12-27
 
 - Extracted `sorane-typeset`, `@sorane/typeset`, legislative typesetting fixtures, and CSS Paged Media conformance specs from [`sorane-dev/mark`](https://github.com/sorane-dev/mark) into a dedicated repository (`sorane-dev/typeset`) with preserved git history, standalone `Cargo.lock`, and independent CI/release/crates.io workflows.

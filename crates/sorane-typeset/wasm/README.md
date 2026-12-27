@@ -2,7 +2,7 @@
 
 Pure Rust, zero-MPL CSS Paged Media typesetting and deterministic PDF engine compiled to WebAssembly.
 
-All fonts must be supplied explicitly as raw TTF/OTF/TTC bytes (`Uint8Array` / `ArrayBuffer`) so output is byte-identical across browsers, Node.js, and native x86_64/arm64 hosts.
+All fonts must be supplied explicitly as raw TTF/OTF/TTC/WOFF/WOFF2 bytes (`Uint8Array` / `ArrayBuffer`) so output is byte-identical across browsers, Node.js, and native x86_64/arm64 hosts.
 
 ## Variants
 

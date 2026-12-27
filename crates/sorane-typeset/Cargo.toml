@@ -42,6 +42,7 @@ sorane-mark = { version = "0.14", default-features = false, optional = true }
 taffy = "0.8"
 tendril = "0.5"
 usvg = { version = "0.47", optional = true }
+wuff = "0.2"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = { version = "=0.2.128", optional = true }

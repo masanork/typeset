@@ -431,3 +431,61 @@ pre {
     let pm = rasterize_page(&pdf, 0, 1.0);
     assert!(count_non_white_pixels(&pm) > 500);
 }
+
+#[test]
+fn woff_font_renders_byte_identical_pdf_to_ttf() {
+    let ttf = read_font(DEJAVU_SANS);
+    let num_tables = u16::from_be_bytes([ttf[4], ttf[5]]);
+    let dir_end = 12 + usize::from(num_tables) * 16;
+    let mut tables = Vec::with_capacity(usize::from(num_tables));
+    let mut total_sfnt_size = dir_end;
+    for i in 0..usize::from(num_tables) {
+        let rec = &ttf[12 + i * 16..12 + (i + 1) * 16];
+        let tag = &rec[0..4];
+        let checksum = &rec[4..8];
+        let offset = u32::from_be_bytes([rec[8], rec[9], rec[10], rec[11]]) as usize;
+        let length = u32::from_be_bytes([rec[12], rec[13], rec[14], rec[15]]) as usize;
+        let data = &ttf[offset..offset + length];
+        let padded_len = (length + 3) & !3;
+        total_sfnt_size += padded_len;
+        tables.push((tag, checksum, data, padded_len));
+    }
+    let mut data_offset = 44 + usize::from(num_tables) * 20;
+    let total_len = data_offset + tables.iter().map(|t| t.3).sum::<usize>();
+    let mut woff = Vec::with_capacity(total_len);
+    woff.extend_from_slice(b"wOFF");
+    woff.extend_from_slice(&ttf[0..4]);
+    woff.extend_from_slice(&(total_len as u32).to_be_bytes());
+    woff.extend_from_slice(&num_tables.to_be_bytes());
+    woff.extend_from_slice(&0u16.to_be_bytes());
+    woff.extend_from_slice(&(total_sfnt_size as u32).to_be_bytes());
+    woff.extend_from_slice(&1u16.to_be_bytes());
+    woff.extend_from_slice(&0u16.to_be_bytes());
+    woff.extend_from_slice(&[0u8; 20]);
+    for &(tag, checksum, data, padded_len) in &tables {
+        woff.extend_from_slice(tag);
+        woff.extend_from_slice(&(data_offset as u32).to_be_bytes());
+        woff.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        woff.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        woff.extend_from_slice(checksum);
+        data_offset += padded_len;
+    }
+    for &(_, _, data, padded_len) in &tables {
+        woff.extend_from_slice(data);
+        woff.resize(woff.len() + (padded_len - data.len()), 0);
+    }
+
+    let mut ttf_bundle = FontBundle::new();
+    ttf_bundle.add_font(FontRole::Regular, ttf, 0).unwrap();
+
+    let mut woff_bundle = FontBundle::new();
+    woff_bundle.add_font(FontRole::Regular, woff, 0).unwrap();
+
+    let html = r#"<!DOCTYPE html><html><body><h1>WOFF Parity</h1><p>Deterministic PDF output.</p></body></html>"#;
+    let (_t1, pdf_ttf) =
+        render_html_to_pdf(html, &[], &ttf_bundle, &PdfOptions::default()).unwrap();
+    let (_t2, pdf_woff) =
+        render_html_to_pdf(html, &[], &woff_bundle, &PdfOptions::default()).unwrap();
+
+    assert_eq!(pdf_ttf, pdf_woff);
+}
