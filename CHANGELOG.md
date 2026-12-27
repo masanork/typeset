@@ -2,10 +2,11 @@
 
 All notable changes to `sorane-typeset` and `@sorane/typeset` are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## [0.3.2] - 2026-12-27
 
 - Extracted `sorane-typeset`, `@sorane/typeset`, legislative typesetting fixtures, and CSS Paged Media conformance specs from [`sorane-dev/mark`](https://github.com/sorane-dev/mark) into a dedicated repository (`sorane-dev/typeset`) with preserved git history, standalone `Cargo.lock`, and independent CI/release/crates.io workflows.
 - Updated `dev-dependencies` from `sorane-gov-xml` `0.12` to `sorane-xml` `0.13` and decoupled `sorane-mark` to a crates.io dependency (`0.14`).
+- Included `assets/jp-diet-bill.css` and `assets/legislation.css` required by `scripts/compare-legislation-body.py` and legislative typesetting examples.
 
 ## [0.3.1] - 2026-12-25
 
