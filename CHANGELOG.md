@@ -2,15 +2,15 @@
 
 All notable changes to `sorane-typeset` and `@sorane/typeset` are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## [0.4.0] - 2026-12-27
 
 - `font`: Added pure-Rust WOFF and WOFF2 font container decoding (`wuff` `0.2`) in `FontBundle::add_font`, `FontBundle::add_named_font`, inline `@font-face` `data:` URIs, CLI, and `@sorane/typeset` WebAssembly bindings.
 - `layout`: Added row-band pagination across pages and columns for tall `taffy` Flex/Grid containers in `layout_taffy_container` (preserving `break-inside: avoid` keep-together behavior).
-- `wasm`: Added explicit font/HTML input validation diagnostics in `crates/sorane-typeset/wasm/loader.mjs` and documented browser WOFF2 and Cloudflare Workers `wasmBytes` usage in `crates/sorane-typeset/wasm/README.md`.
-- `refactor`: Modularized `inline.rs` into `inline/{mod,color,ruby}.rs`.
-- `ja` / `vertical`: Expanded Unicode UAX #50 upright ranges (enclosed/CJK-compat/symbol blocks) and added `hanging-punctuation: first` (opening bracket hang) and `hanging-punctuation: last` closing bracket support.
+- `ja` / `vertical`: Expanded Unicode UAX #50 upright ranges (enclosed/CJK-compat/symbol blocks), added `hanging-punctuation: first` (opening bracket hang) and `hanging-punctuation: last` closing bracket support, supported inline formatting elements (`<strong>`, `<u>`, `<a>`, `<span>`, etc.) inside `.sorane-warichu`, and fixed multi-column `vertical-rl` footnote wrapping width (`page_content_w`).
 - `css`: Added `text-underline-offset`, `text-decoration-thickness`, and `margin-trim` (`block` / `block-start` / `block-end`).
-- `vertical` / `pdf`: Supported inline formatting elements (`<strong>`, `<u>`, `<a>`, `<span>`, etc.) inside `.sorane-warichu`, fixed multi-column `vertical-rl` footnote wrapping width (`page_content_w`), and deduplicated identical `krilla::Font` faces in `pdf.rs`.
+- `pdf`: Deduplicated identical `krilla::Font` faces in `pdf.rs` to avoid duplicate embedded font streams.
+- `wasm`: Added explicit font/HTML input validation diagnostics in `crates/sorane-typeset/wasm/loader.mjs` and documented browser WOFF2 and Cloudflare Workers `wasmBytes` usage in `crates/sorane-typeset/wasm/README.md`.
+- `refactor` / `chore`: Modularized `inline.rs` into `inline/{mod,color,ruby}.rs` and updated Cargo, npm, and CI dependencies.
 
 ## [0.3.2] - 2026-12-27
 
