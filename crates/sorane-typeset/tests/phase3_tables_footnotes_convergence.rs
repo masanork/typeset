@@ -9,8 +9,8 @@
 use std::{fs, path::Path, sync::Arc};
 
 use hayro::{
-    RenderCache, RenderSettings, hayro_interpret::InterpreterSettings, hayro_syntax::Pdf, render,
-    vello_cpu::color::palette::css::WHITE,
+    PixmapSettings, RenderCache, RenderSettings, hayro_interpret::InterpreterSettings,
+    hayro_syntax::Pdf, render, vello_cpu::color::palette::css::WHITE,
 };
 use sorane_mark::{
     FootnoteMode, HeadingIds, RenderOptions, StandaloneOptions, WritingMode, render_standalone,
@@ -439,13 +439,13 @@ fn phase3_multipass_convergence_toc_leaders_and_xref_target_counter() {
     let parsed = Pdf::new(Arc::new(pdf_a)).expect("hayro must parse converged PDF");
     let cache = RenderCache::new();
     let interp = InterpreterSettings::default();
-    let rs = RenderSettings {
+    let rs = RenderSettings::default();
+    let ps = PixmapSettings {
         x_scale: 0.5,
         y_scale: 0.5,
         bg_color: WHITE,
-        ..Default::default()
     };
-    let pix = render(&parsed.pages()[0], &cache, &interp, &rs);
+    let pix = render(&parsed.pages()[0], &cache, &interp, &rs, &ps);
     assert!(count_non_white_pixels(&pix) > 500);
 }
 

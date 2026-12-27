@@ -7,8 +7,8 @@
 use std::{fs, path::PathBuf, sync::Arc};
 
 use hayro::{
-    RenderCache, RenderSettings, hayro_interpret::InterpreterSettings, hayro_syntax::Pdf, render,
-    vello_cpu::color::palette::css::WHITE,
+    PixmapSettings, RenderCache, RenderSettings, hayro_interpret::InterpreterSettings,
+    hayro_syntax::Pdf, render, vello_cpu::color::palette::css::WHITE,
 };
 use sorane_typeset::{
     font::{FontBundle, FontId, FontRole},
@@ -414,15 +414,15 @@ p { margin-bottom: 6pt; }
     let pdf = Pdf::new(Arc::new(pdf_a)).expect("parse PDF");
     let cache = RenderCache::new();
     let interp = InterpreterSettings::default();
-    let settings = RenderSettings {
+    let settings = RenderSettings::default();
+    let ps = PixmapSettings {
         x_scale: 2.0,
         y_scale: 2.0,
         bg_color: WHITE,
-        ..Default::default()
     };
     let out_dir = std::env::var_os("SORANE_AUDIT_PNG_DIR").map(PathBuf::from);
     for (idx, page) in pdf.pages().iter().enumerate() {
-        let png = render(page, &cache, &interp, &settings)
+        let png = render(page, &cache, &interp, &settings, &ps)
             .into_png()
             .expect("encode PNG");
         if let Some(dir) = &out_dir {

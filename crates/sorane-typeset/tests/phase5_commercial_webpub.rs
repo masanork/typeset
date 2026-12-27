@@ -5,8 +5,8 @@
 use std::{fs, path::Path, sync::Arc};
 
 use hayro::{
-    RenderCache, RenderSettings, hayro_interpret::InterpreterSettings, hayro_syntax::Pdf, render,
-    vello_cpu::color::palette::css::WHITE,
+    PixmapSettings, RenderCache, RenderSettings, hayro_interpret::InterpreterSettings,
+    hayro_syntax::Pdf, render, vello_cpu::color::palette::css::WHITE,
 };
 use sorane_mark::{
     BASE_CSS, FootnoteMode, HeadingIds, PublicationConfig, PublicationEntry, RenderOptions,
@@ -71,13 +71,13 @@ fn rasterize_page(pdf_bytes: &[u8], page_index: usize, scale: f32) -> hayro::vel
     let pages = pdf.pages();
     let cache = RenderCache::new();
     let interp = InterpreterSettings::default();
-    let rs = RenderSettings {
+    let rs = RenderSettings::default();
+    let ps = PixmapSettings {
         x_scale: scale,
         y_scale: scale,
         bg_color: WHITE,
-        ..Default::default()
     };
-    render(&pages[page_index], &cache, &interp, &rs)
+    render(&pages[page_index], &cache, &interp, &rs, &ps)
 }
 
 #[test]

@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use cssparser::{Parser, ParserInput, Token};
+use cssparser::{Parser, Token};
 use serde::Serialize;
 
 /// CSS length or percentage value used in logical and physical box geometry.
@@ -70,8 +70,7 @@ pub fn parse_length_percentage(raw: &str) -> Option<LengthPercentage> {
     if trimmed.eq_ignore_ascii_case("auto") {
         return Some(LengthPercentage::Auto);
     }
-    let mut input = ParserInput::new(trimmed);
-    let mut parser = Parser::new(&mut input);
+    let mut parser = Parser::new(trimmed);
     let val = parse_length_token(&mut parser)?;
     if parser.next().is_ok() {
         return None;
@@ -79,7 +78,7 @@ pub fn parse_length_percentage(raw: &str) -> Option<LengthPercentage> {
     Some(val)
 }
 
-fn parse_length_token(parser: &mut Parser<'_, '_>) -> Option<LengthPercentage> {
+fn parse_length_token(parser: &mut Parser<'_>) -> Option<LengthPercentage> {
     match parser.next().ok()? {
         Token::Ident(ident) if ident.eq_ignore_ascii_case("auto") => Some(LengthPercentage::Auto),
         Token::Number { value, .. } if *value == 0.0 => Some(LengthPercentage::Zero),
@@ -107,8 +106,7 @@ fn parse_length_token(parser: &mut Parser<'_, '_>) -> Option<LengthPercentage> {
 
 /// Parse a 1–4 value box shorthand (`margin`, `padding`) into `[top, right, bottom, left]`.
 pub fn parse_box_shorthand_4(raw: &str) -> Option<[LengthPercentage; 4]> {
-    let mut input = ParserInput::new(raw.trim());
-    let mut parser = Parser::new(&mut input);
+    let mut parser = Parser::new(raw.trim());
     let mut vals = Vec::with_capacity(4);
     while !parser.is_exhausted() {
         vals.push(parse_length_token(&mut parser)?);
@@ -127,8 +125,7 @@ pub fn parse_box_shorthand_4(raw: &str) -> Option<[LengthPercentage; 4]> {
 
 /// Parse a 1–2 value logical axis shorthand (`margin-block`, `padding-inline`) into `[start, end]`.
 pub fn parse_box_shorthand_2(raw: &str) -> Option<[LengthPercentage; 2]> {
-    let mut input = ParserInput::new(raw.trim());
-    let mut parser = Parser::new(&mut input);
+    let mut parser = Parser::new(raw.trim());
     let mut vals = Vec::with_capacity(2);
     while !parser.is_exhausted() {
         vals.push(parse_length_token(&mut parser)?);
@@ -151,8 +148,7 @@ pub fn eval_calc_pt(raw: &str, font_size_pt: f32, root_font_size_pt: f32) -> Opt
         .or_else(|| trimmed.strip_prefix("CALC("))?
         .strip_suffix(')')?
         .trim();
-    let mut input = ParserInput::new(inner);
-    let mut parser = Parser::new(&mut input);
+    let mut parser = Parser::new(inner);
     let first = parse_length_token(&mut parser)?.to_pt(font_size_pt, root_font_size_pt, None)?;
     let mut acc = first;
     while !parser.is_exhausted() {
@@ -252,8 +248,7 @@ pub fn parse_page_size(raw: &str) -> Option<PageSizeSpec> {
         return Some(PageSizeSpec::Auto);
     }
 
-    let mut input = ParserInput::new(trimmed);
-    let mut parser = Parser::new(&mut input);
+    let mut parser = Parser::new(trimmed);
     let mut named: Option<(f32, f32)> = None;
     let mut orient: Option<PageOrientation> = None;
     let mut lengths: Vec<f32> = Vec::new();
@@ -405,12 +400,11 @@ pub fn parse_content_value(raw: &str) -> ContentValue {
 }
 
 fn parse_content_items(raw: &str) -> Vec<ContentItem> {
-    let mut input = ParserInput::new(raw);
-    let mut parser = Parser::new(&mut input);
+    let mut parser = Parser::new(raw);
     parse_content_items_from_parser(&mut parser)
 }
 
-fn parse_content_items_from_parser(parser: &mut Parser<'_, '_>) -> Vec<ContentItem> {
+fn parse_content_items_from_parser(parser: &mut Parser<'_>) -> Vec<ContentItem> {
     let mut items = Vec::new();
     while !parser.is_exhausted() {
         let Ok(token) = parser.next() else {
@@ -421,7 +415,7 @@ fn parse_content_items_from_parser(parser: &mut Parser<'_, '_>) -> Vec<ContentIt
             Token::Function(name) => {
                 let fn_name = name.to_ascii_lowercase();
                 let item = parser.parse_nested_block(|nested| {
-                    Ok::<Option<ContentItem>, cssparser::ParseError<'_, ()>>(parse_content_fn(
+                    Ok::<Option<ContentItem>, cssparser::ParseError<()>>(parse_content_fn(
                         &fn_name, nested,
                     ))
                 });
@@ -480,13 +474,13 @@ fn unquote_css_str(raw: &str) -> String {
         .to_owned()
 }
 
-fn consume_remaining_raw(parser: &mut Parser<'_, '_>) -> String {
+fn consume_remaining_raw(parser: &mut Parser<'_>) -> String {
     let start = parser.position();
     while parser.next().is_ok() {}
     parser.slice_from(start).trim().to_owned()
 }
 
-fn parse_content_fn(name: &str, nested: &mut Parser<'_, '_>) -> Option<ContentItem> {
+fn parse_content_fn(name: &str, nested: &mut Parser<'_>) -> Option<ContentItem> {
     let inner = consume_remaining_raw(nested);
     match name {
         "attr" => {
@@ -596,8 +590,7 @@ pub fn parse_string_set(raw: &str) -> Vec<StringSetEntry> {
     }
     let mut entries = Vec::new();
     for segment in split_top_level_commas(trimmed) {
-        let mut input = ParserInput::new(segment);
-        let mut parser = Parser::new(&mut input);
+        let mut parser = Parser::new(segment);
         let Ok(Token::Ident(name)) = parser.next().cloned() else {
             continue;
         };

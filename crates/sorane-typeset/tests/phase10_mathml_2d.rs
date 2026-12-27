@@ -14,8 +14,8 @@
 use std::{fs, sync::Arc};
 
 use hayro::{
-    RenderCache, RenderSettings, hayro_interpret::InterpreterSettings, hayro_syntax::Pdf, render,
-    vello_cpu::color::palette::css::WHITE,
+    PixmapSettings, RenderCache, RenderSettings, hayro_interpret::InterpreterSettings,
+    hayro_syntax::Pdf, render, vello_cpu::color::palette::css::WHITE,
 };
 use sorane_mark::{FootnoteMode, HeadingIds, RenderOptions, StandaloneOptions, render_standalone};
 use sorane_typeset::{
@@ -71,14 +71,14 @@ fn rasterize_all_pages(pdf_bytes: &[u8]) {
     let pdf = Pdf::new(Arc::new(pdf_bytes.to_vec())).expect("hayro should parse PDF");
     let cache = RenderCache::new();
     let interp = InterpreterSettings::default();
-    let rs = RenderSettings {
+    let rs = RenderSettings::default();
+    let ps = PixmapSettings {
         x_scale: 1.0,
         y_scale: 1.0,
         bg_color: WHITE,
-        ..Default::default()
     };
     for (idx, page) in pdf.pages().iter().enumerate() {
-        let pm = render(page, &cache, &interp, &rs);
+        let pm = render(page, &cache, &interp, &rs, &ps);
         assert!(
             count_non_white_pixels(&pm) > 200,
             "page {} should contain visible rendered content",

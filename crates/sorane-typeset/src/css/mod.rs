@@ -5,7 +5,7 @@
 pub mod selector;
 pub mod values;
 
-use cssparser::{Parser, ParserInput, Token};
+use cssparser::{Parser, Token};
 use serde::Serialize;
 
 /// Raw CSS property declaration preserving exact source value text.
@@ -197,16 +197,14 @@ impl Stylesheet {
 pub fn parse_stylesheet(css: &str) -> Stylesheet {
     let mut sheet = Stylesheet::default();
     let mut seq = 0usize;
-    let mut input = ParserInput::new(css);
-    let mut parser = Parser::new(&mut input);
+    let mut parser = Parser::new(css);
     parse_rule_list(&mut parser, None, &mut sheet, &mut seq);
     sheet
 }
 
 /// Parse an HTML element's inline `style` attribute into raw declarations.
 pub fn parse_inline_style(style_attr: &str) -> Vec<RawDeclaration> {
-    let mut input = ParserInput::new(style_attr);
-    let mut parser = Parser::new(&mut input);
+    let mut parser = Parser::new(style_attr);
     let mut decls = Vec::new();
     parse_declarations(&mut parser, &mut decls);
     decls
@@ -244,7 +242,7 @@ fn media_matches_print(prelude: &str) -> bool {
 }
 
 fn parse_rule_list(
-    parser: &mut Parser<'_, '_>,
+    parser: &mut Parser<'_>,
     active_layer: Option<&str>,
     sheet: &mut Stylesheet,
     seq: &mut usize,
@@ -277,7 +275,7 @@ fn parse_rule_list(
                         ) => {
                             let _ = parser.parse_nested_block(|nested| {
                                 while nested.next().is_ok() {}
-                                Ok::<(), cssparser::ParseError<'_, ()>>(())
+                                Ok::<(), cssparser::ParseError<()>>(())
                             });
                         }
                         Ok(_) => {}
@@ -344,14 +342,14 @@ fn parse_rule_list(
                         }
                         _ => while nested.next().is_ok() {},
                     }
-                    Ok::<(), cssparser::ParseError<'_, ()>>(())
+                    Ok::<(), cssparser::ParseError<()>>(())
                 });
             }
             Ok(Token::CurlyBracketBlock) => {
                 // Empty selector block — consume safely.
                 let _ = parser.parse_nested_block(|nested| {
                     while nested.next().is_ok() {}
-                    Ok::<(), cssparser::ParseError<'_, ()>>(())
+                    Ok::<(), cssparser::ParseError<()>>(())
                 });
             }
             Ok(_) => {
@@ -377,7 +375,7 @@ fn parse_rule_list(
                         ) => {
                             let _ = parser.parse_nested_block(|nested| {
                                 while nested.next().is_ok() {}
-                                Ok::<(), cssparser::ParseError<'_, ()>>(())
+                                Ok::<(), cssparser::ParseError<()>>(())
                             });
                         }
                         Ok(_) => {}
@@ -392,7 +390,7 @@ fn parse_rule_list(
                 let mut decls = Vec::new();
                 let _ = parser.parse_nested_block(|nested| {
                     parse_declarations(nested, &mut decls);
-                    Ok::<(), cssparser::ParseError<'_, ()>>(())
+                    Ok::<(), cssparser::ParseError<()>>(())
                 });
                 let selectors = selector::parse_selector_list(&raw_sel);
                 if !selectors.0.is_empty() && !decls.is_empty() {
@@ -411,7 +409,7 @@ fn parse_rule_list(
 }
 
 fn slice_between<'a>(
-    parser: &Parser<'a, '_>,
+    parser: &Parser<'a>,
     start: cssparser::SourcePosition,
     end: cssparser::SourcePosition,
 ) -> &'a str {
@@ -457,7 +455,7 @@ fn parse_page_prelude(raw: &str) -> (Option<String>, Vec<PagePseudo>) {
     (name, pseudos)
 }
 
-fn parse_page_block(parser: &mut Parser<'_, '_>, page_rule: &mut PageRule) {
+fn parse_page_block(parser: &mut Parser<'_>, page_rule: &mut PageRule) {
     while !parser.is_exhausted() {
         let state = parser.state();
         match parser.next() {
@@ -481,7 +479,7 @@ fn parse_page_block(parser: &mut Parser<'_, '_>, page_rule: &mut PageRule) {
                 let mut decls = Vec::new();
                 let _ = parser.parse_nested_block(|nested| {
                     parse_declarations(nested, &mut decls);
-                    Ok::<(), cssparser::ParseError<'_, ()>>(())
+                    Ok::<(), cssparser::ParseError<()>>(())
                 });
                 if name == "footnote" {
                     page_rule
@@ -506,7 +504,7 @@ fn parse_page_block(parser: &mut Parser<'_, '_>, page_rule: &mut PageRule) {
     }
 }
 
-fn parse_declarations(parser: &mut Parser<'_, '_>, out: &mut Vec<RawDeclaration>) {
+fn parse_declarations(parser: &mut Parser<'_>, out: &mut Vec<RawDeclaration>) {
     while !parser.is_exhausted() {
         let state = parser.state();
         if matches!(parser.next(), Ok(Token::Semicolon)) {
@@ -519,7 +517,7 @@ fn parse_declarations(parser: &mut Parser<'_, '_>, out: &mut Vec<RawDeclaration>
     }
 }
 
-fn parse_single_declaration(parser: &mut Parser<'_, '_>) -> Option<RawDeclaration> {
+fn parse_single_declaration(parser: &mut Parser<'_>) -> Option<RawDeclaration> {
     let raw_name = match parser.next() {
         Ok(Token::Ident(ident)) => ident.to_string(),
         Ok(Token::Semicolon) | Err(_) => return None,
@@ -555,7 +553,7 @@ fn parse_single_declaration(parser: &mut Parser<'_, '_>) -> Option<RawDeclaratio
             ) => {
                 let _ = parser.parse_nested_block(|nested| {
                     while nested.next().is_ok() {}
-                    Ok::<(), cssparser::ParseError<'_, ()>>(())
+                    Ok::<(), cssparser::ParseError<()>>(())
                 });
             }
             Ok(_) => {}
@@ -574,7 +572,7 @@ fn parse_single_declaration(parser: &mut Parser<'_, '_>) -> Option<RawDeclaratio
     })
 }
 
-fn consume_until_semicolon(parser: &mut Parser<'_, '_>) {
+fn consume_until_semicolon(parser: &mut Parser<'_>) {
     loop {
         match parser.next() {
             Ok(Token::Semicolon) | Err(_) => break,
@@ -586,7 +584,7 @@ fn consume_until_semicolon(parser: &mut Parser<'_, '_>) {
             ) => {
                 let _ = parser.parse_nested_block(|nested| {
                     while nested.next().is_ok() {}
-                    Ok::<(), cssparser::ParseError<'_, ()>>(())
+                    Ok::<(), cssparser::ParseError<()>>(())
                 });
             }
             Ok(_) => {}

@@ -9,8 +9,8 @@
 use std::{fs, path::Path, sync::Arc};
 
 use hayro::{
-    RenderCache, RenderSettings, hayro_interpret::InterpreterSettings, hayro_syntax::Pdf, render,
-    vello_cpu::color::palette::css::WHITE,
+    PixmapSettings, RenderCache, RenderSettings, hayro_interpret::InterpreterSettings,
+    hayro_syntax::Pdf, render, vello_cpu::color::palette::css::WHITE,
 };
 use sorane_mark::{
     FootnoteMode, HeadingIds, RenderOptions, StandaloneOptions, WritingMode, render_standalone,
@@ -315,14 +315,14 @@ fn phase4_vertical_ja_book_end_to_end_pdf_and_rtl_spread() {
     // Rasterize first 3 pages with hayro and ensure none are blank.
     let cache = RenderCache::new();
     let interp = InterpreterSettings::default();
-    let rs = RenderSettings {
+    let rs = RenderSettings::default();
+    let ps = PixmapSettings {
         x_scale: 0.8,
         y_scale: 0.8,
         bg_color: WHITE,
-        ..Default::default()
     };
     for p_idx in [0, right_idx, left_idx] {
-        let pix = render(&pages[p_idx], &cache, &interp, &rs);
+        let pix = render(&pages[p_idx], &cache, &interp, &rs, &ps);
         let non_white = count_non_white_pixels(&pix);
         assert!(
             non_white > 200,

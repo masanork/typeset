@@ -11,7 +11,7 @@ use std::{
 };
 
 use hayro::{
-    RenderCache, RenderSettings,
+    PixmapSettings, RenderCache, RenderSettings,
     hayro_interpret::InterpreterSettings,
     hayro_syntax::{
         Pdf,
@@ -485,16 +485,16 @@ fn rasterize_pages(pdf_bytes: &[u8], save_prefix: Option<&str>) -> Vec<Vec<u8>> 
     let pdf = Pdf::new(Arc::new(pdf_bytes.to_vec())).expect("parse PDF");
     let cache = RenderCache::new();
     let interp = InterpreterSettings::default();
-    let settings = RenderSettings {
+    let settings = RenderSettings::default();
+    let ps = PixmapSettings {
         x_scale: 2.0,
         y_scale: 2.0,
         bg_color: WHITE,
-        ..Default::default()
     };
     let out_dir = std::env::var_os("SORANE_AUDIT_PNG_DIR").map(PathBuf::from);
     let mut pngs = Vec::new();
     for (idx, page) in pdf.pages().iter().enumerate() {
-        let pix = render(page, &cache, &interp, &settings);
+        let pix = render(page, &cache, &interp, &settings, &ps);
         let png = pix.into_png().expect("encode PNG");
         if let (Some(dir), Some(prefix)) = (&out_dir, save_prefix) {
             fs::create_dir_all(dir).expect("create SORANE_AUDIT_PNG_DIR");

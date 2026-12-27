@@ -61,13 +61,13 @@ impl Paginator<'_> {
             let leaf_min_w = cs
                 .min_inline_size
                 .and_then(|v| v.to_pt(cs.font_size_pt, root_fs, Some(container_w)))
-                .map(|w| Dimension::length(w.clamp(0.0, container_w)))
-                .unwrap_or_else(Dimension::auto);
+                .map(|w| LengthPercentageAuto::length(w.clamp(0.0, container_w)))
+                .unwrap_or_else(LengthPercentageAuto::auto);
             let leaf_max_w = cs
                 .max_inline_size
                 .and_then(|v| v.to_pt(cs.font_size_pt, root_fs, Some(container_w)))
-                .map(|w| Dimension::length(w.clamp(1.0, container_w)))
-                .unwrap_or_else(Dimension::auto);
+                .map(|w| LengthPercentageAuto::length(w.clamp(1.0, container_w)))
+                .unwrap_or_else(LengthPercentageAuto::auto);
             let leaf_style = Style {
                 flex_grow: cs.flex_grow,
                 flex_shrink: cs.flex_shrink,
@@ -77,11 +77,11 @@ impl Paginator<'_> {
                 },
                 min_size: Size {
                     width: leaf_min_w,
-                    height: Dimension::auto(),
+                    height: LengthPercentageAuto::auto(),
                 },
                 max_size: Size {
                     width: leaf_max_w,
-                    height: Dimension::auto(),
+                    height: LengthPercentageAuto::auto(),
                 },
                 ..Default::default()
             };
@@ -116,20 +116,20 @@ impl Paginator<'_> {
                 FlexWrapStyle::Wrap => FlexWrap::Wrap,
                 FlexWrapStyle::WrapReverse => FlexWrap::WrapReverse,
             },
-            align_items: Some(match b.style.align_items {
-                AlignItemsStyle::Stretch => AlignItems::Stretch,
-                AlignItemsStyle::Start => AlignItems::Start,
-                AlignItemsStyle::End => AlignItems::End,
-                AlignItemsStyle::Center => AlignItems::Center,
-            }),
-            justify_content: Some(match b.style.justify_content {
-                JustifyContentStyle::Start => JustifyContent::Start,
-                JustifyContentStyle::End => JustifyContent::End,
-                JustifyContentStyle::Center => JustifyContent::Center,
-                JustifyContentStyle::SpaceBetween => JustifyContent::SpaceBetween,
-                JustifyContentStyle::SpaceAround => JustifyContent::SpaceAround,
-                JustifyContentStyle::SpaceEvenly => JustifyContent::SpaceEvenly,
-            }),
+            align_items: match b.style.align_items {
+                AlignItemsStyle::Stretch => AlignItems::STRETCH,
+                AlignItemsStyle::Start => AlignItems::START,
+                AlignItemsStyle::End => AlignItems::END,
+                AlignItemsStyle::Center => AlignItems::CENTER,
+            },
+            justify_content: match b.style.justify_content {
+                JustifyContentStyle::Start => JustifyContent::START,
+                JustifyContentStyle::End => JustifyContent::END,
+                JustifyContentStyle::Center => JustifyContent::CENTER,
+                JustifyContentStyle::SpaceBetween => JustifyContent::SPACE_BETWEEN,
+                JustifyContentStyle::SpaceAround => JustifyContent::SPACE_AROUND,
+                JustifyContentStyle::SpaceEvenly => JustifyContent::SPACE_EVENLY,
+            },
             ..Default::default()
         };
 
@@ -157,10 +157,12 @@ impl Paginator<'_> {
                 width: AvailableSpace::Definite(container_w),
                 height: AvailableSpace::MaxContent,
             },
-            |known, avail, _nid, ctx, _style| {
+            |inputs, _nid, ctx, _style| {
                 let Some(&cid) = ctx.as_deref() else {
-                    return Size::ZERO;
+                    return taffy::LayoutOutput::HIDDEN;
                 };
+                let known = inputs.known_dimensions;
+                let avail = inputs.available_space;
                 let probe_w = known
                     .width
                     .unwrap_or(match avail.width {
@@ -170,10 +172,10 @@ impl Paginator<'_> {
                     })
                     .max(24.0);
                 let h = measure_box_in_width(tree_ref, cid, probe_w, fonts_ref, usvg_ref);
-                Size {
+                taffy::LayoutOutput::from_outer_size(Size {
                     width: known.width.unwrap_or(probe_w),
                     height: known.height.unwrap_or(h),
-                }
+                })
             },
         );
 
@@ -824,7 +826,7 @@ pub(super) fn parse_grid_template_columns(
     fs: f32,
     root_fs: f32,
     container_w: f32,
-) -> Vec<taffy::TrackSizingFunction> {
+) -> Vec<taffy::GridTemplateComponent<String>> {
     use taffy::style_helpers::{evenly_sized_tracks, flex, repeat};
 
     let tokens = split_top_level_tracks(raw.trim());
@@ -850,7 +852,9 @@ pub(super) fn parse_grid_template_columns(
                 continue;
             }
         }
-        tracks.push(parse_non_repeated_track(&lower, fs, root_fs).into());
+        tracks.push(taffy::GridTemplateComponent::Single(
+            parse_non_repeated_track(&lower, fs, root_fs),
+        ));
     }
     if tracks.is_empty() {
         vec![flex(1.0_f32)]
@@ -894,7 +898,7 @@ pub(super) fn parse_non_repeated_track(
     raw: &str,
     fs: f32,
     root_fs: f32,
-) -> taffy::NonRepeatedTrackSizingFunction {
+) -> taffy::TrackSizingFunction {
     use taffy::style_helpers::{auto, flex, fr, length, minmax, percent, zero};
 
     let t = raw.trim();

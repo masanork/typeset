@@ -28,26 +28,26 @@ wasm = ["dep:wasm-bindgen"]
 
 [dependencies]
 base64 = "0.23"
-cssparser = "0.37"
-html5ever = "0.39"
+cssparser = "0.38"
+html5ever = "0.40"
 icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"] }
 krilla = { version = "0.8.2", default-features = false, features = ["raster-images"] }
 krilla-svg = { version = "0.8.1", optional = true }
-markup5ever = "0.39"
+markup5ever = "0.40"
 rustybuzz = "0.20"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 skrifa = "0.42"
-sorane-mark = { version = "0.14", default-features = false, optional = true }
-taffy = "0.8"
+sorane-mark = { version = "0.15", default-features = false, optional = true }
+taffy = "0.17"
 tendril = "0.5"
 usvg = { version = "0.47", optional = true }
 wuff = "0.2"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-wasm-bindgen = { version = "=0.2.128", optional = true }
+wasm-bindgen = { version = "=0.2.131", optional = true }
 
 [dev-dependencies]
-hayro = "0.7"
-sorane-mark = { version = "0.14", default-features = false }
-sorane-xml = "0.14"
+hayro = "0.10"
+sorane-mark = { version = "0.15", default-features = false }
+sorane-xml = "0.15"

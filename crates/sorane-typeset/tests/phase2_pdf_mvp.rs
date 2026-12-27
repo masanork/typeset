@@ -5,8 +5,8 @@
 use std::{fs, path::Path, sync::Arc};
 
 use hayro::{
-    RenderCache, RenderSettings, hayro_interpret::InterpreterSettings, hayro_syntax::Pdf, render,
-    vello_cpu::color::palette::css::WHITE,
+    PixmapSettings, RenderCache, RenderSettings, hayro_interpret::InterpreterSettings,
+    hayro_syntax::Pdf, render, vello_cpu::color::palette::css::WHITE,
 };
 use sorane_mark::{
     FootnoteMode, HeadingIds, RenderOptions, Renderer, StandaloneOptions, WritingMode,
@@ -146,14 +146,14 @@ fn phase2_horizontal_book_produces_deterministic_valid_pdf_with_pages_svg_and_ou
     // 4. Rasterize page 1 and the SVG page via hayro and verify visible pixels.
     let cache = RenderCache::new();
     let interp = InterpreterSettings::default();
-    let rs = RenderSettings {
+    let rs = RenderSettings::default();
+    let ps = PixmapSettings {
         x_scale: 0.5,
         y_scale: 0.5,
         bg_color: WHITE,
-        ..Default::default()
     };
-    let pix_p1 = render(&pages[0], &cache, &interp, &rs);
-    let pix_svg = render(&pages[svg_page_idx], &cache, &interp, &rs);
+    let pix_p1 = render(&pages[0], &cache, &interp, &rs, &ps);
+    let pix_svg = render(&pages[svg_page_idx], &cache, &interp, &rs, &ps);
     assert!(
         count_non_white_pixels(&pix_p1) > 500,
         "page 1 appears blank after hayro rasterization"
@@ -238,13 +238,13 @@ fn phase2_soranedocs_compat_pdf_renders_watermark_classification_and_section_lan
 
     let cache = RenderCache::new();
     let interp = InterpreterSettings::default();
-    let rs = RenderSettings {
+    let rs = RenderSettings::default();
+    let ps = PixmapSettings {
         x_scale: 0.5,
         y_scale: 0.5,
         bg_color: WHITE,
-        ..Default::default()
     };
-    let pix = render(&pages[0], &cache, &interp, &rs);
+    let pix = render(&pages[0], &cache, &interp, &rs, &ps);
     assert!(
         count_non_white_pixels(&pix) > 500,
         "soraneDocs PDF page 1 appears blank"

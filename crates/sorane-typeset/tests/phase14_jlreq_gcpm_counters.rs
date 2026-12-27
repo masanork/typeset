@@ -13,8 +13,8 @@
 use std::{fs, path::PathBuf, sync::Arc};
 
 use hayro::{
-    RenderCache, RenderSettings, hayro_interpret::InterpreterSettings, hayro_syntax::Pdf, render,
-    vello_cpu::color::palette::css::WHITE,
+    PixmapSettings, RenderCache, RenderSettings, hayro_interpret::InterpreterSettings,
+    hayro_syntax::Pdf, render, vello_cpu::color::palette::css::WHITE,
 };
 use sorane_typeset::{
     font::{FontBundle, FontRole},
@@ -107,18 +107,18 @@ fn rasterize_and_optionally_dump(pdf_bytes: &[u8], prefix: &str) {
     let pdf = Pdf::new(Arc::new(pdf_bytes.to_vec())).expect("hayro should parse PDF");
     let cache = RenderCache::new();
     let interp = InterpreterSettings::default();
-    let rs = RenderSettings {
+    let rs = RenderSettings::default();
+    let ps = PixmapSettings {
         x_scale: 1.5,
         y_scale: 1.5,
         bg_color: WHITE,
-        ..Default::default()
     };
     let dump_dir = std::env::var("SORANE_DUMP_PNG_DIR").ok().map(PathBuf::from);
     if let Some(ref dir) = dump_dir {
         fs::create_dir_all(dir).expect("create dump dir");
     }
     for (idx, page) in pdf.pages().iter().enumerate() {
-        let pm = render(page, &cache, &interp, &rs);
+        let pm = render(page, &cache, &interp, &rs, &ps);
         assert!(
             count_non_white_pixels(&pm) > 150,
             "{prefix} page {} should have visible rendered pixels",

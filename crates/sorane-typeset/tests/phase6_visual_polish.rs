@@ -10,8 +10,8 @@ use std::{collections::BTreeMap, fs, sync::Arc};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use hayro::{
-    RenderCache, RenderSettings, hayro_interpret::InterpreterSettings, hayro_syntax::Pdf, render,
-    vello_cpu::color::palette::css::WHITE,
+    PixmapSettings, RenderCache, RenderSettings, hayro_interpret::InterpreterSettings,
+    hayro_syntax::Pdf, render, vello_cpu::color::palette::css::WHITE,
 };
 use sorane_typeset::{
     font::{FontBundle, FontId, FontRole},
@@ -75,13 +75,13 @@ fn rasterize_page(pdf_bytes: &[u8], page_index: usize, scale: f32) -> hayro::vel
     let pages = pdf.pages();
     let cache = RenderCache::new();
     let interp = InterpreterSettings::default();
-    let rs = RenderSettings {
+    let rs = RenderSettings::default();
+    let ps = PixmapSettings {
         x_scale: scale,
         y_scale: scale,
         bg_color: WHITE,
-        ..Default::default()
     };
-    render(&pages[page_index], &cache, &interp, &rs)
+    render(&pages[page_index], &cache, &interp, &rs, &ps)
 }
 
 fn crc32(bytes: &[u8]) -> u32 {

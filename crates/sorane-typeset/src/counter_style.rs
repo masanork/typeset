@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use cssparser::{Parser, ParserInput, Token};
+use cssparser::{Parser, Token};
 
 use crate::css::CounterStyleRule;
 
@@ -654,8 +654,7 @@ fn parse_system(raw: &str) -> Option<CounterSystem> {
 }
 
 fn parse_symbols_list(raw: &str) -> Vec<String> {
-    let mut input = ParserInput::new(raw);
-    let mut parser = Parser::new(&mut input);
+    let mut parser = Parser::new(raw);
     let mut out = Vec::new();
     while let Ok(tok) = parser.next() {
         match tok {
@@ -674,8 +673,7 @@ fn parse_single_symbol(raw: &str) -> Option<String> {
 fn parse_additive_symbols(raw: &str) -> Vec<(i32, String)> {
     let mut pairs = Vec::new();
     for segment in raw.split(',') {
-        let mut input = ParserInput::new(segment.trim());
-        let mut parser = Parser::new(&mut input);
+        let mut parser = Parser::new(segment.trim());
         let mut weight: Option<i32> = None;
         let mut symbol: Option<String> = None;
         while let Ok(tok) = parser.next() {
@@ -700,8 +698,7 @@ fn parse_additive_symbols(raw: &str) -> Vec<(i32, String)> {
 }
 
 fn parse_pad(raw: &str) -> Option<(usize, String)> {
-    let mut input = ParserInput::new(raw);
-    let mut parser = Parser::new(&mut input);
+    let mut parser = Parser::new(raw);
     let mut min_len: Option<usize> = None;
     let mut sym: Option<String> = None;
     while let Ok(tok) = parser.next() {

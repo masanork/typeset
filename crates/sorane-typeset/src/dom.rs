@@ -442,11 +442,16 @@ impl TreeSink for DomSink {
     ) -> Self::Handle {
         let mut state = self.state.borrow_mut();
         let mut el = ElementData {
-            tag: name.local.as_ref().to_ascii_lowercase(),
+            tag: AsRef::<str>::as_ref(&name.local).to_ascii_lowercase(),
             namespace: NamespaceKind::from_ns(&name.ns),
             attrs: attrs
                 .into_iter()
-                .map(|a| (a.name.local.as_ref().to_owned(), a.value.to_string()))
+                .map(|a| {
+                    (
+                        AsRef::<str>::as_ref(&a.name.local).to_owned(),
+                        a.value.to_string(),
+                    )
+                })
                 .collect(),
             id: None,
             classes: Vec::new(),
