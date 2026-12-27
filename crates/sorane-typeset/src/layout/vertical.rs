@@ -648,16 +648,16 @@ impl Paginator<'_> {
         if tag == "span"
             && b.dom_node
                 .is_some_and(|id| self.doc.dom.has_class(id, "sorane-warichu"))
-            && b.children
-                .iter()
-                .all(|&id| matches!(self.tree.get(id).kind, BoxKind::Text(_)))
+            && is_warichu_inline_subtree(self.tree, box_id)
         {
+            let (has_bold, inline_href) =
+                collect_warichu_inline_meta(&self.doc.dom, self.tree, box_id);
             out.push(VerticalInlineItem::Warichu {
                 text: collect_plain_text(self.tree, box_id),
                 font_size_pt: b.style.font_size_pt.clamp(6., 36.),
-                bold: next_bold,
+                bold: next_bold || has_bold,
                 color,
-                href: next_href,
+                href: inline_href.or(next_href),
             });
             return;
         }
@@ -743,10 +743,11 @@ impl Paginator<'_> {
                 self.advance_vertical_column();
             }
             if !line.footnote_calls.is_empty() {
+                let fn_w = self.current.page_content_w();
                 let notes: Vec<PreparedFootnote> = line
                     .footnote_calls
                     .iter()
-                    .map(|&(seq, fid)| self.prepare_footnote(seq, fid, self.current.content_w()))
+                    .map(|&(seq, fid)| self.prepare_footnote(seq, fid, fn_w))
                     .collect();
                 for note in notes {
                     let chrome = if self.current.footnotes.is_empty() {
@@ -1123,4 +1124,65 @@ impl Paginator<'_> {
             }
         }
     }
+}
+
+fn is_warichu_inline_subtree(tree: &crate::box_tree::LogicalBoxTree, box_id: BoxId) -> bool {
+    let b = tree.get(box_id);
+    if matches!(
+        b.kind,
+        BoxKind::Ruby | BoxKind::Footnote | BoxKind::Table | BoxKind::Replaced(_)
+    ) {
+        return false;
+    }
+    if matches!(b.kind, BoxKind::Text(_)) {
+        return true;
+    }
+    let tag = b.tag.as_deref().unwrap_or("");
+    if !matches!(
+        tag,
+        "span"
+            | "u"
+            | "ins"
+            | "b"
+            | "strong"
+            | "i"
+            | "em"
+            | "a"
+            | "del"
+            | "s"
+            | "mark"
+            | "small"
+            | "sub"
+            | "sup"
+    ) {
+        return false;
+    }
+    b.children
+        .iter()
+        .all(|&cid| is_warichu_inline_subtree(tree, cid))
+}
+
+fn collect_warichu_inline_meta(
+    dom: &crate::dom::Dom,
+    tree: &crate::box_tree::LogicalBoxTree,
+    box_id: BoxId,
+) -> (bool, Option<String>) {
+    let b = tree.get(box_id);
+    let tag = b.tag.as_deref().unwrap_or("");
+    let mut has_bold = b.style.font_weight >= 600 || matches!(tag, "b" | "strong");
+    let mut href = if tag == "a" {
+        b.dom_node
+            .and_then(|nid| dom.attr(nid, "href"))
+            .map(str::to_owned)
+    } else {
+        None
+    };
+    for &cid in &b.children {
+        let (cb, ch) = collect_warichu_inline_meta(dom, tree, cid);
+        has_bold |= cb;
+        if href.is_none() {
+            href = ch;
+        }
+    }
+    (has_bold, href)
 }

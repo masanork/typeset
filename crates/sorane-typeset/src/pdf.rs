@@ -472,15 +472,24 @@ pub fn render_pdf(
     }
     doc.set_metadata(meta);
 
-    let krilla_fonts: Vec<Font> = fonts
-        .faces()
-        .iter()
-        .filter_map(|f| Font::new(f.data.as_ref().clone().into(), f.face_index))
-        .collect();
-    if krilla_fonts.len() != fonts.faces().len() {
-        return Err(TypesetError::FontLoad(
-            "failed to register one or more font faces with krilla".to_owned(),
-        ));
+    let mut krilla_fonts: Vec<Font> = Vec::with_capacity(fonts.faces().len());
+    let mut seen_fonts: Vec<(&[u8], u32, Font)> = Vec::new();
+    for f in fonts.faces() {
+        let data_slice = f.data.as_slice();
+        if let Some((_, _, existing)) = seen_fonts
+            .iter()
+            .find(|(bytes, idx, _)| *idx == f.face_index && *bytes == data_slice)
+        {
+            krilla_fonts.push(existing.clone());
+            continue;
+        }
+        let Some(font) = Font::new(f.data.as_ref().clone().into(), f.face_index) else {
+            return Err(TypesetError::FontLoad(
+                "failed to register one or more font faces with krilla".to_owned(),
+            ));
+        };
+        seen_fonts.push((data_slice, f.face_index, font.clone()));
+        krilla_fonts.push(font);
     }
     #[cfg(not(feature = "svg"))]
     if tree.pages.iter().any(|p| {

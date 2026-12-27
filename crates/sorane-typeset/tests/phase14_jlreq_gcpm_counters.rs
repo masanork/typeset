@@ -910,3 +910,65 @@ body { font-size: 12pt; margin: 0; }
         "expected margin-trim: block to remove 24pt top margin on first child: top_p_y={top_p_y}, trimmed_y={trimmed_y}"
     );
 }
+
+#[test]
+fn warichu_inline_elements_vertical_multicolumn_footnote_and_pdf_font_dedup() {
+    let mut base_fonts = load_ja_fonts();
+    let html = r#"<!DOCTYPE html>
+<html lang="ja">
+<head>
+<style>
+@page { size: A5; margin: 36pt; }
+html, body { writing-mode: vertical-rl; font-size: 12pt; line-height: 1.6; }
+body { column-count: 2; column-gap: 16pt; }
+.footnote { float: footnote; font-size: 8.5pt; }
+</style>
+</head>
+<body>
+  <p>本則（<span class="sorane-warichu"><strong>注</strong>：<a href="https://example.com">別表第一</a></span>）を適用する<span class="footnote">これは二段組縦書きページの下部脚注領域で全幅折り返しを確認するための注記です。</span>。</p>
+</body>
+</html>"#;
+
+    let (tree, pdf_base) =
+        render_html_to_pdf(html, &[], &base_fonts, &PdfOptions::default()).unwrap();
+
+    // Verify inline elements inside .sorane-warichu still rendered at half font size (~6pt) with href.
+    let warichu_runs: Vec<_> = tree.pages[0]
+        .items
+        .iter()
+        .filter_map(|ti| match &ti.item {
+            DrawItem::TextRun {
+                font_size_pt,
+                text,
+                href,
+                ..
+            } if *font_size_pt < 8.0 && !text.trim().is_empty() => {
+                Some((text.clone(), href.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(
+        !warichu_runs.is_empty()
+            && warichu_runs
+                .iter()
+                .any(|(_, h)| h.as_deref() == Some("https://example.com")),
+        "expected .sorane-warichu with <strong> and <a> to render as half-size warichu with href: {warichu_runs:?}"
+    );
+
+    // Verify duplicate font registration does not bloat the output PDF.
+    let cjk_bytes = std::fs::read("/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf").unwrap();
+    base_fonts
+        .add_named_font("DuplicateAlias1", 400, false, cjk_bytes.clone(), 0)
+        .unwrap();
+    base_fonts
+        .add_named_font("DuplicateAlias2", 400, false, cjk_bytes, 0)
+        .unwrap();
+    let (_tree2, pdf_dup) =
+        render_html_to_pdf(html, &[], &base_fonts, &PdfOptions::default()).unwrap();
+    assert_eq!(
+        pdf_base.len(),
+        pdf_dup.len(),
+        "duplicate font registrations should be deduplicated in PDF output"
+    );
+}
