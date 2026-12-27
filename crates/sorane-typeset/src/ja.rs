@@ -81,17 +81,29 @@ pub fn vertical_orientation(ch: char, mode: TextOrientation) -> VerticalOrientat
     let cp = ch as u32;
     let is_upright = matches!(
         cp,
-        0x203C
+        0x2016
+            | 0x2020..=0x2021
+            | 0x2030
+            | 0x203B..=0x203C
+            | 0x2042
             | 0x2047..=0x2049
+            | 0x2100..=0x214F
+            | 0x2160..=0x2188
+            | 0x2460..=0x24FF
+            | 0x25A0..=0x25FF
+            | 0x2600..=0x26FF
+            | 0x2700..=0x27BF
             | 0x2E80..=0x303F
             | 0x3040..=0x309F
             | 0x30A0..=0x30FF
             | 0x31F0..=0x31FF
+            | 0x3200..=0x33FF
             | 0x3400..=0x4DBF
             | 0x4E00..=0x9FFF
             | 0xF900..=0xFAFF
             | 0xFF01..=0xFF60
             | 0xFFE0..=0xFFE6
+            | 0x1F100..=0x1F2FF
             | 0x20000..=0x323AF
     );
 
@@ -205,12 +217,25 @@ pub fn is_inseparable_pair(prev: char, next: char) -> bool {
         )
 }
 
+/// Return whether leading opening punctuation `ch` may hang past the line start under `policy` (`hanging-punctuation: first`).
+pub fn is_hanging_punctuation_start(ch: char, policy: HangingPunctuation) -> bool {
+    policy == HangingPunctuation::First
+        && (classify_jlreq(ch) == JlreqCharClass::OpeningBracket
+            || matches!(ch, '‘' | '“' | '(' | '[' | '{'))
+}
+
 /// Return whether trailing punctuation `ch` may hang past the line end under `policy`.
 pub fn is_hanging_punctuation_end(ch: char, policy: HangingPunctuation) -> bool {
-    matches!(
-        policy,
-        HangingPunctuation::AllowEnd | HangingPunctuation::ForceEnd | HangingPunctuation::Last
-    ) && matches!(ch, '、' | '。' | '，' | '．')
+    match policy {
+        HangingPunctuation::AllowEnd | HangingPunctuation::ForceEnd => {
+            matches!(ch, '、' | '。' | '，' | '．')
+        }
+        HangingPunctuation::Last => {
+            matches!(ch, '、' | '。' | '，' | '．' | '’' | '”' | ')' | ']' | '}')
+                || classify_jlreq(ch) == JlreqCharClass::ClosingBracket
+        }
+        HangingPunctuation::None | HangingPunctuation::First => false,
+    }
 }
 
 /// JLREQ character class used for consecutive punctuation compression (約物詰め)

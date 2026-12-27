@@ -86,6 +86,20 @@ pub enum HangingPunctuation {
     ForceEnd,
 }
 
+/// Container block margin trimming policy (`margin-trim`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub enum MarginTrim {
+    /// Do not trim child margins (`none`).
+    #[default]
+    None,
+    /// Trim both `block-start` on first child and `block-end` on last child (`block`).
+    Block,
+    /// Trim `block-start` margin on first child (`block-start`).
+    BlockStart,
+    /// Trim `block-end` margin on last child (`block-end`).
+    BlockEnd,
+}
+
 /// Ruby annotation placement relative to base text.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub enum RubyPosition {
@@ -557,6 +571,12 @@ pub struct ComputedStyle {
     pub text_decoration_underline: bool,
     /// Text strikethrough decoration (`text-decoration: line-through`).
     pub text_decoration_line_through: bool,
+    /// Optional underline vertical offset in points (`text-underline-offset`).
+    pub text_underline_offset_pt: Option<f32>,
+    /// Optional underline/line-through stroke thickness in points (`text-decoration-thickness`).
+    pub text_decoration_thickness_pt: Option<f32>,
+    /// Container child block margin trimming (`margin-trim`).
+    pub margin_trim: MarginTrim,
 
     /// Inherited and declared CSS custom properties (`--*`).
     pub custom_properties: BTreeMap<String, String>,
@@ -631,6 +651,9 @@ impl Default for ComputedStyle {
             letter_spacing_pt: 0.0,
             text_decoration_underline: false,
             text_decoration_line_through: false,
+            text_underline_offset_pt: None,
+            text_decoration_thickness_pt: None,
+            margin_trim: MarginTrim::None,
             custom_properties: BTreeMap::new(),
         }
     }
@@ -661,6 +684,8 @@ impl ComputedStyle {
             letter_spacing_pt: parent.letter_spacing_pt,
             text_decoration_underline: parent.text_decoration_underline,
             text_decoration_line_through: parent.text_decoration_line_through,
+            text_underline_offset_pt: parent.text_underline_offset_pt,
+            text_decoration_thickness_pt: parent.text_decoration_thickness_pt,
             list_style_none: parent.list_style_none,
             list_style_type: parent.list_style_type.clone(),
             orphans: parent.orphans,

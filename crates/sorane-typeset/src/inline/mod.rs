@@ -54,6 +54,10 @@ pub struct InlineSpan {
     pub inline_border: Option<PaintColor>,
     /// Additional horizontal glyph tracking in points (`letter-spacing`).
     pub letter_spacing_pt: f32,
+    /// Optional underline offset in points (`text-underline-offset`).
+    pub underline_offset_pt: Option<f32>,
+    /// Optional decoration stroke thickness in points (`text-decoration-thickness`).
+    pub decoration_thickness_pt: Option<f32>,
     /// Footnote call attachment `(sequence_number, footnote_box_id)`.
     pub footnote_call: Option<(usize, BoxId)>,
     /// CSS `leader(pattern)` filler marker when `Some`.
@@ -91,6 +95,8 @@ impl InlineSpan {
             inline_bg: None,
             inline_border: None,
             letter_spacing_pt: 0.0,
+            underline_offset_pt: None,
+            decoration_thickness_pt: None,
             footnote_call: None,
             leader_pattern: None,
             inline_math: None,
@@ -125,6 +131,8 @@ impl InlineSpan {
             inline_bg: None,
             inline_border: None,
             letter_spacing_pt: 0.0,
+            underline_offset_pt: None,
+            decoration_thickness_pt: None,
             footnote_call: None,
             leader_pattern: None,
             inline_math: None,
@@ -165,6 +173,10 @@ pub struct PositionedRun {
     pub underline: bool,
     /// Draw strikethrough through this run.
     pub line_through: bool,
+    /// Optional underline offset in points (`text-underline-offset`).
+    pub underline_offset_pt: Option<f32>,
+    /// Optional decoration stroke thickness in points (`text-decoration-thickness`).
+    pub decoration_thickness_pt: Option<f32>,
     /// Optional inline highlight/chip background fill.
     pub inline_bg: Option<PaintColor>,
     /// Optional inline chip border stroke.
@@ -610,6 +622,8 @@ impl PendingLine {
             href: span.href.clone(),
             underline: span.underline,
             line_through: span.line_through,
+            underline_offset_pt: span.underline_offset_pt,
+            decoration_thickness_pt: span.decoration_thickness_pt,
             inline_bg: span.inline_bg.clone(),
             inline_border: span.inline_border.clone(),
             letter_spacing_pt: span.letter_spacing_pt,
@@ -653,6 +667,8 @@ impl PendingLine {
             href: span.href.clone(),
             underline: span.underline,
             line_through: span.line_through,
+            underline_offset_pt: span.underline_offset_pt,
+            decoration_thickness_pt: span.decoration_thickness_pt,
             inline_bg: span.inline_bg.clone(),
             inline_border: span.inline_border.clone(),
             letter_spacing_pt: 0.0,
@@ -696,6 +712,8 @@ impl PendingLine {
             href: span.href.clone(),
             underline: span.underline,
             line_through: span.line_through,
+            underline_offset_pt: span.underline_offset_pt,
+            decoration_thickness_pt: span.decoration_thickness_pt,
             inline_bg: span.inline_bg.clone(),
             inline_border: span.inline_border.clone(),
             letter_spacing_pt: 0.0,
@@ -891,6 +909,8 @@ fn layout_leader_spans(
             href: None,
             underline: false,
             line_through: false,
+            underline_offset_pt: None,
+            decoration_thickness_pt: None,
             inline_bg: None,
             inline_border: None,
             letter_spacing_pt: 0.0,

@@ -378,6 +378,19 @@ pub(crate) fn layout_vertical_with_spacing(
         }
     };
 
+    let effective_line_indent = |is_first_line: bool, cur_atoms: &[VAtom]| -> f32 {
+        let base = if is_first_line { indent } else { 0.0 };
+        if is_first_line
+            && let Some(first) = cur_atoms.first()
+            && crate::ja::is_hanging_punctuation_start(first.first_char, hanging)
+        {
+            let start_trim = line_start_trim(&[], first);
+            let hang_w = (first.advance_pt - start_trim).max(0.0);
+            return base - hang_w;
+        }
+        base
+    };
+
     let mut lines = Vec::new();
     let mut cur: Vec<VAtom> = Vec::new();
     let mut cursor_y = indent;
@@ -386,7 +399,7 @@ pub(crate) fn layout_vertical_with_spacing(
     let mut atoms = atoms.into_iter().peekable();
     while let Some(atom) = atoms.next() {
         if matches!(atom.kind, VAtomKind::Break) {
-            let line_indent = if lines.is_empty() { indent } else { 0.0 };
+            let line_indent = effective_line_indent(lines.is_empty(), &cur);
             lines.push(finish_vertical_line(
                 &cur,
                 spacing,
@@ -415,7 +428,13 @@ pub(crate) fn layout_vertical_with_spacing(
             .last()
             .map_or(0.0, |prev| atom_pair_adjustment_pt(spacing, prev, &atom));
         let start_trim = line_start_trim(&cur, &atom);
-        let eff_atom_adv = (atom.advance_pt - start_trim).max(0.0);
+        let mut eff_atom_adv = (atom.advance_pt - start_trim).max(0.0);
+        if cur.is_empty()
+            && lines.is_empty()
+            && crate::ja::is_hanging_punctuation_start(atom.first_char, hanging)
+        {
+            eff_atom_adv = 0.0;
+        }
 
         if cursor_y + pair_adj + eff_atom_adv <= max_h || cur.is_empty() {
             elastic += pair_adj.max(0.);
@@ -510,7 +529,7 @@ pub(crate) fn layout_vertical_with_spacing(
         }
         let carried = cur.split_off(split);
 
-        let line_indent = if lines.is_empty() { indent } else { 0.0 };
+        let line_indent = effective_line_indent(lines.is_empty(), &cur);
         let justify_target = opts.justify.then_some(max_h);
         lines.push(finish_vertical_line(
             &cur,
@@ -551,7 +570,7 @@ pub(crate) fn layout_vertical_with_spacing(
     }
 
     if !cur.is_empty() {
-        let line_indent = if lines.is_empty() { indent } else { 0.0 };
+        let line_indent = effective_line_indent(lines.is_empty(), &cur);
         lines.push(finish_vertical_line(
             &cur,
             spacing,

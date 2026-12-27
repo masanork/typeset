@@ -1151,9 +1151,14 @@ pub(super) fn push_decorated_run(
             });
         }
         if ruby.width_pt > 0.0 {
-            let stroke_w = (fs * 0.065).clamp(0.45, 1.2);
+            let stroke_w = run
+                .decoration_thickness_pt
+                .unwrap_or_else(|| (fs * 0.065).clamp(0.45, 1.2));
             if run.underline {
-                let y = by + (fs * 0.14).max(1.2);
+                let y = by
+                    + run
+                        .underline_offset_pt
+                        .unwrap_or_else(|| (fs * 0.14).max(1.2));
                 items.push(TaggedDrawItem {
                     tag: SemanticTag::Artifact,
                     item: DrawItem::Line {
@@ -1250,9 +1255,14 @@ pub(super) fn push_decorated_run(
     });
 
     if run.advance_pt > 0.0 {
-        let stroke_w = (fs * 0.065).clamp(0.45, 1.2);
+        let stroke_w = run
+            .decoration_thickness_pt
+            .unwrap_or_else(|| (fs * 0.065).clamp(0.45, 1.2));
         if run.underline {
-            let y = by + (fs * 0.14).max(1.2);
+            let y = by
+                + run
+                    .underline_offset_pt
+                    .unwrap_or_else(|| (fs * 0.14).max(1.2));
             items.push(TaggedDrawItem {
                 tag: SemanticTag::Artifact,
                 item: DrawItem::Line {

@@ -8,6 +8,8 @@ All notable changes to `sorane-typeset` and `@sorane/typeset` are documented her
 - `layout`: Added row-band pagination across pages and columns for tall `taffy` Flex/Grid containers in `layout_taffy_container` (preserving `break-inside: avoid` keep-together behavior).
 - `wasm`: Added explicit font/HTML input validation diagnostics in `crates/sorane-typeset/wasm/loader.mjs` and documented browser WOFF2 and Cloudflare Workers `wasmBytes` usage in `crates/sorane-typeset/wasm/README.md`.
 - `refactor`: Modularized `inline.rs` into `inline/{mod,color,ruby}.rs`.
+- `ja` / `vertical`: Expanded Unicode UAX #50 upright ranges (enclosed/CJK-compat/symbol blocks) and added `hanging-punctuation: first` (opening bracket hang) and `hanging-punctuation: last` closing bracket support.
+- `css`: Added `text-underline-offset`, `text-decoration-thickness`, and `margin-trim` (`block` / `block-start` / `block-end`).
 
 ## [0.3.2] - 2026-12-27
 

@@ -20,9 +20,9 @@ use super::{
     types::{
         AlignItemsStyle, BoxDecorationBreak, BreakInside, BreakValue, ColumnSpan, ComputedStyle,
         Display, FlexDirectionStyle, FlexWrapStyle, FloatValue, FootnoteDisplay, FootnotePolicy,
-        HangingPunctuation, JustifyContentStyle, LineBreak, LogicalEdges, PhysicalEdges,
-        PositionValue, PseudoStyles, RubyAlign, RubyPosition, StyledTree, TextAlign, TextAlignLast,
-        TextCombineUpright, TextOrientation, WritingMode,
+        HangingPunctuation, JustifyContentStyle, LineBreak, LogicalEdges, MarginTrim,
+        PhysicalEdges, PositionValue, PseudoStyles, RubyAlign, RubyPosition, StyledTree, TextAlign,
+        TextAlignLast, TextCombineUpright, TextOrientation, WritingMode,
     },
     ua_print_stylesheet,
 };
@@ -633,6 +633,33 @@ fn apply_property(
                     style.text_decoration_line_through = true;
                 }
             }
+        }
+        "text-underline-offset" => {
+            if trimmed.eq_ignore_ascii_case("auto") {
+                style.text_underline_offset_pt = None;
+            } else if let Some(pt) =
+                parse_length_percentage(trimmed).and_then(|l| l.to_pt(fs, root_fs, None))
+            {
+                style.text_underline_offset_pt = Some(pt.clamp(-fs * 0.5, fs * 2.0));
+            }
+        }
+        "text-decoration-thickness" => {
+            let lower = trimmed.to_ascii_lowercase();
+            if matches!(lower.as_str(), "auto" | "from-font") {
+                style.text_decoration_thickness_pt = None;
+            } else if let Some(pt) =
+                parse_length_percentage(trimmed).and_then(|l| l.to_pt(fs, root_fs, None))
+            {
+                style.text_decoration_thickness_pt = Some(pt.clamp(0.1, fs * 0.5));
+            }
+        }
+        "margin-trim" => {
+            style.margin_trim = match trimmed.to_ascii_lowercase().as_str() {
+                "block" => MarginTrim::Block,
+                "block-start" => MarginTrim::BlockStart,
+                "block-end" => MarginTrim::BlockEnd,
+                _ => MarginTrim::None,
+            };
         }
         "text-indent" => style.text_indent = parse_length_percentage(trimmed),
         "letter-spacing" => {

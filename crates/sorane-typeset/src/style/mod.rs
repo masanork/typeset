@@ -15,8 +15,8 @@ pub use page::{
 pub use types::{
     AlignItemsStyle, BoxDecorationBreak, BreakInside, BreakValue, ColumnSpan, ComputedStyle,
     Display, FlexDirectionStyle, FlexWrapStyle, FloatValue, FootnoteDisplay, FootnotePolicy,
-    HangingPunctuation, JustifyContentStyle, LineBreak, LogicalEdges, PhysicalEdges, PositionValue,
-    PseudoStyles, RubyAlign, RubyPosition, StyledTree, TextAlign, TextAlignLast,
+    HangingPunctuation, JustifyContentStyle, LineBreak, LogicalEdges, MarginTrim, PhysicalEdges,
+    PositionValue, PseudoStyles, RubyAlign, RubyPosition, StyledTree, TextAlign, TextAlignLast,
     TextCombineUpright, TextOrientation, WritingMode,
 };
 

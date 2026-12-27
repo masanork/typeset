@@ -5,9 +5,12 @@
 use serde::Serialize;
 
 use crate::{
-    css::{selector::PseudoElement, values::ContentValue},
+    css::{
+        selector::PseudoElement,
+        values::{ContentValue, LengthPercentage},
+    },
     dom::{Dom, NamespaceKind, NodeId, NodeKind},
-    style::{ComputedStyle, Display, FloatValue, StyledTree},
+    style::{ComputedStyle, Display, FloatValue, MarginTrim, StyledTree},
 };
 
 /// Opaque index into [`LogicalBoxTree::boxes`].
@@ -238,9 +241,39 @@ pub fn build_box_tree(dom: &Dom, styled: &StyledTree) -> LogicalBoxTree {
                 children: Vec::new(),
             })
         });
+    apply_margin_trim(&mut builder.boxes);
     LogicalBoxTree {
         boxes: builder.boxes,
         root,
+    }
+}
+
+fn is_whitespace_only_box(boxes: &[LayoutBox], id: BoxId) -> bool {
+    matches!(&boxes[id.0].kind, BoxKind::Text(t) if t.trim().is_empty())
+}
+
+fn apply_margin_trim(boxes: &mut [LayoutBox]) {
+    for idx in 0..boxes.len() {
+        let trim = boxes[idx].style.margin_trim;
+        if trim == MarginTrim::None || boxes[idx].children.is_empty() {
+            continue;
+        }
+        let children = boxes[idx].children.clone();
+        if matches!(trim, MarginTrim::Block | MarginTrim::BlockStart)
+            && let Some(&first_id) = children
+                .iter()
+                .find(|&&cid| !is_whitespace_only_box(boxes, cid))
+        {
+            boxes[first_id.0].style.margin.block_start = LengthPercentage::Pt(0.0);
+        }
+        if matches!(trim, MarginTrim::Block | MarginTrim::BlockEnd)
+            && let Some(&last_id) = children
+                .iter()
+                .rev()
+                .find(|&&cid| !is_whitespace_only_box(boxes, cid))
+        {
+            boxes[last_id.0].style.margin.block_end = LengthPercentage::Pt(0.0);
+        }
     }
 }
 

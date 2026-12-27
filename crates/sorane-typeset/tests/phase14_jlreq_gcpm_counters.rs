@@ -769,3 +769,144 @@ cover:
     );
     rasterize_and_optionally_dump(&pdf1, "phase14_frontmatter_cover");
 }
+
+#[test]
+fn uax50_upright_symbols_and_hanging_punctuation_first() {
+    use sorane_typeset::{
+        ja::{VerticalOrientation, vertical_orientation},
+        style::TextOrientation,
+    };
+
+    for ch in ['①', '※', '℃', 'Ⅰ', '㈱', '■', '★'] {
+        assert_eq!(
+            vertical_orientation(ch, TextOrientation::Mixed),
+            VerticalOrientation::Upright,
+            "expected UAX #50 Upright for {ch:?}"
+        );
+    }
+
+    let fonts = load_ja_fonts();
+    let html = r#"<!DOCTYPE html>
+<html lang="ja">
+<head>
+<style>
+@page { size: A5; margin: 36pt; }
+html, body { writing-mode: vertical-rl; font-size: 12pt; line-height: 1.6; }
+p.normal { hanging-punctuation: none; }
+p.hang { hanging-punctuation: first; }
+</style>
+</head>
+<body>
+  <p class="normal">「通常の開始位置です。</p>
+  <p class="hang">「ぶら下げの開始位置です。</p>
+</body>
+</html>"#;
+
+    let (tree, _pdf) = render_html_to_pdf(html, &[], &fonts, &PdfOptions::default()).unwrap();
+    let first_y_for = |needle: &str| -> f32 {
+        tree.pages[0]
+            .items
+            .iter()
+            .filter_map(|ti| match &ti.item {
+                DrawItem::TextRun {
+                    baseline_y, text, ..
+                } if text.contains(needle) => Some(*baseline_y),
+                _ => None,
+            })
+            .fold(f32::INFINITY, f32::min)
+    };
+    let normal_y = first_y_for("通常の");
+    let hang_y = first_y_for("ぶら下げ");
+    assert!(
+        hang_y < normal_y - 4.0,
+        "opening bracket with hanging-punctuation: first should hang above normal line start: normal_y={normal_y}, hang_y={hang_y}"
+    );
+}
+
+#[test]
+fn text_underline_offset_thickness_and_margin_trim() {
+    let fonts = load_ja_fonts();
+    let html = r#"<!DOCTYPE html>
+<html>
+<head>
+<style>
+@page { size: A5; margin: 36pt; }
+body { font-size: 12pt; margin: 0; }
+.plain-u { text-decoration: underline; }
+.custom-u {
+  text-decoration: underline;
+  text-underline-offset: 4pt;
+  text-decoration-thickness: 2.5pt;
+}
+.card {
+  margin-trim: block;
+  border: 1pt solid #94a3b8;
+  padding: 6pt;
+}
+.card p { margin-top: 24pt; margin-bottom: 24pt; }
+</style>
+</head>
+<body>
+  <p><span class="plain-u">DefaultUnderline</span> <span class="custom-u">CustomUnderline</span></p>
+  <div class="card"><p>TRIMMED_FIRST</p><p>TRIMMED_LAST</p></div>
+  <p>AFTER_CARD</p>
+</body>
+</html>"#;
+
+    let (tree, _pdf) = render_html_to_pdf(html, &[], &fonts, &PdfOptions::default()).unwrap();
+    let lines: Vec<(f32, f32)> = tree.pages[0]
+        .items
+        .iter()
+        .filter_map(|ti| match &ti.item {
+            DrawItem::Line {
+                y1, y2, width_pt, ..
+            } if (y1 - y2).abs() < 0.01 && *width_pt > 0.4 => Some((*y1, *width_pt)),
+            _ => None,
+        })
+        .collect();
+
+    assert!(
+        lines.iter().any(|&(_, w)| (w - 2.5).abs() < 0.05),
+        "expected underline with text-decoration-thickness: 2.5pt, got {lines:?}"
+    );
+    let default_y = lines
+        .iter()
+        .find(|&&(_, w)| (w - 2.5).abs() > 0.2)
+        .map(|&(y, _)| y)
+        .expect("expected default underline");
+    let custom_y = lines
+        .iter()
+        .find(|&&(_, w)| (w - 2.5).abs() < 0.05)
+        .map(|&(y, _)| y)
+        .expect("expected custom underline");
+    assert!(
+        custom_y > default_y + 1.5,
+        "expected text-underline-offset: 4pt below default underline: default_y={default_y}, custom_y={custom_y}"
+    );
+
+    // Verify margin-trim: block trimmed the first child's 24pt margin-top inside .card.
+    let trimmed_y = tree.pages[0]
+        .items
+        .iter()
+        .find_map(|ti| match &ti.item {
+            DrawItem::TextRun {
+                baseline_y, text, ..
+            } if text.contains("TRIMMED_FIRST") => Some(*baseline_y),
+            _ => None,
+        })
+        .unwrap();
+    let top_p_y = tree.pages[0]
+        .items
+        .iter()
+        .find_map(|ti| match &ti.item {
+            DrawItem::TextRun {
+                baseline_y, text, ..
+            } if text.contains("DefaultUnderline") => Some(*baseline_y),
+            _ => None,
+        })
+        .unwrap();
+    assert!(
+        trimmed_y - top_p_y < 42.0,
+        "expected margin-trim: block to remove 24pt top margin on first child: top_p_y={top_p_y}, trimmed_y={trimmed_y}"
+    );
+}

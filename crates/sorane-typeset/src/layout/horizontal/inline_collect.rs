@@ -35,6 +35,8 @@ pub(super) struct InlineStyleCtx {
     pub(super) inline_bg: Option<PaintColor>,
     pub(super) inline_border: Option<PaintColor>,
     pub(super) letter_spacing_pt: f32,
+    pub(super) underline_offset_pt: Option<f32>,
+    pub(super) decoration_thickness_pt: Option<f32>,
 }
 
 impl Paginator<'_> {
@@ -74,6 +76,8 @@ impl Paginator<'_> {
             underline: b.style.text_decoration_underline,
             line_through: b.style.text_decoration_line_through,
             letter_spacing_pt: b.style.letter_spacing_pt,
+            underline_offset_pt: b.style.text_underline_offset_pt,
+            decoration_thickness_pt: b.style.text_decoration_thickness_pt,
             ..Default::default()
         };
         for &cid in &b.children {
@@ -115,6 +119,8 @@ impl Paginator<'_> {
                 inline_bg: None,
                 inline_border: None,
                 letter_spacing_pt: 0.0,
+                underline_offset_pt: None,
+                decoration_thickness_pt: None,
                 footnote_call: Some((seq, box_id)),
                 leader_pattern: None,
                 inline_math: None,
@@ -141,6 +147,8 @@ impl Paginator<'_> {
                 inline_bg: None,
                 inline_border: None,
                 letter_spacing_pt: 0.0,
+                underline_offset_pt: None,
+                decoration_thickness_pt: None,
                 footnote_call: None,
                 leader_pattern: None,
                 inline_math: None,
@@ -183,6 +191,8 @@ impl Paginator<'_> {
                     inline_bg: ctx.inline_bg.clone(),
                     inline_border: ctx.inline_border.clone(),
                     letter_spacing_pt: 0.0,
+                    underline_offset_pt: None,
+                    decoration_thickness_pt: None,
                     footnote_call: None,
                     leader_pattern: None,
                     inline_math: Some(math_node),
@@ -259,6 +269,8 @@ impl Paginator<'_> {
                 inline_bg: ctx.inline_bg.clone(),
                 inline_border: ctx.inline_border.clone(),
                 letter_spacing_pt: ctx.letter_spacing_pt,
+                underline_offset_pt: ctx.underline_offset_pt,
+                decoration_thickness_pt: ctx.decoration_thickness_pt,
                 footnote_call: None,
                 leader_pattern: None,
                 inline_math: None,
@@ -349,6 +361,11 @@ impl Paginator<'_> {
             } else {
                 ctx.letter_spacing_pt
             },
+            underline_offset_pt: b.style.text_underline_offset_pt.or(ctx.underline_offset_pt),
+            decoration_thickness_pt: b
+                .style
+                .text_decoration_thickness_pt
+                .or(ctx.decoration_thickness_pt),
         };
 
         if matches!(b.kind, BoxKind::Ruby) {
@@ -451,6 +468,8 @@ impl Paginator<'_> {
                         inline_bg: next_ctx.inline_bg.clone(),
                         inline_border: next_ctx.inline_border.clone(),
                         letter_spacing_pt: next_ctx.letter_spacing_pt,
+                        underline_offset_pt: next_ctx.underline_offset_pt,
+                        decoration_thickness_pt: next_ctx.decoration_thickness_pt,
                         footnote_call: None,
                         leader_pattern: None,
                         inline_math: None,
@@ -482,6 +501,8 @@ impl Paginator<'_> {
                         inline_bg: next_ctx.inline_bg.clone(),
                         inline_border: next_ctx.inline_border.clone(),
                         letter_spacing_pt: next_ctx.letter_spacing_pt,
+                        underline_offset_pt: next_ctx.underline_offset_pt,
+                        decoration_thickness_pt: next_ctx.decoration_thickness_pt,
                         footnote_call: None,
                         leader_pattern: None,
                         inline_math: None,
@@ -547,6 +568,8 @@ impl Paginator<'_> {
                             inline_bg: None,
                             inline_border: None,
                             letter_spacing_pt: 0.0,
+                            underline_offset_pt: None,
+                            decoration_thickness_pt: None,
                             footnote_call: None,
                             leader_pattern: None,
                             inline_math: None,
@@ -578,6 +601,8 @@ impl Paginator<'_> {
                             inline_bg: None,
                             inline_border: None,
                             letter_spacing_pt: 0.0,
+                            underline_offset_pt: None,
+                            decoration_thickness_pt: None,
                             footnote_call: None,
                             leader_pattern: None,
                             inline_math: None,
@@ -610,6 +635,8 @@ impl Paginator<'_> {
                         inline_bg: None,
                         inline_border: None,
                         letter_spacing_pt: 0.0,
+                        underline_offset_pt: None,
+                        decoration_thickness_pt: None,
                         footnote_call: None,
                         leader_pattern: Some(pattern.clone()),
                         inline_math: None,
@@ -649,6 +676,8 @@ impl Paginator<'_> {
                                 inline_bg: None,
                                 inline_border: None,
                                 letter_spacing_pt: 0.0,
+                                underline_offset_pt: None,
+                                decoration_thickness_pt: None,
                                 footnote_call: None,
                                 leader_pattern: None,
                                 inline_math: None,
@@ -688,6 +717,8 @@ impl Paginator<'_> {
                             inline_bg: None,
                             inline_border: None,
                             letter_spacing_pt: 0.0,
+                            underline_offset_pt: None,
+                            decoration_thickness_pt: None,
                             footnote_call: None,
                             leader_pattern: None,
                             inline_math: None,
@@ -716,6 +747,8 @@ impl Paginator<'_> {
                             inline_bg: None,
                             inline_border: None,
                             letter_spacing_pt: 0.0,
+                            underline_offset_pt: None,
+                            decoration_thickness_pt: None,
                             footnote_call: None,
                             leader_pattern: None,
                             inline_math: None,
@@ -756,6 +789,8 @@ impl Paginator<'_> {
                             inline_bg: None,
                             inline_border: None,
                             letter_spacing_pt: 0.0,
+                            underline_offset_pt: None,
+                            decoration_thickness_pt: None,
                             footnote_call: None,
                             leader_pattern: None,
                             inline_math: None,
@@ -852,6 +887,8 @@ impl Paginator<'_> {
                     inline_bg: None,
                     inline_border: None,
                     letter_spacing_pt: 0.0,
+                    underline_offset_pt: None,
+                    decoration_thickness_pt: None,
                     footnote_call: None,
                     leader_pattern: None,
                     inline_math: None,
