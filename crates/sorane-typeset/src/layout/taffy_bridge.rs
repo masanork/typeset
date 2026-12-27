@@ -11,8 +11,8 @@ use crate::{
     inline::{ColorRgba, InlineSpan, PaintColor, layout_inline_spans, parse_css_paint_color},
     math::{MathEnv, layout_math, parse_mathml_xml},
     style::{
-        AlignItemsStyle, BreakValue, FlexDirectionStyle, FlexWrapStyle, JustifyContentStyle,
-        TextAlign,
+        AlignItemsStyle, BreakInside, BreakValue, FlexDirectionStyle, FlexWrapStyle,
+        JustifyContentStyle, TextAlign,
     },
 };
 
@@ -182,34 +182,117 @@ impl Paginator<'_> {
             .map(|l| l.size.height)
             .unwrap_or(16.0)
             .max(12.0);
-        if self.current.has_content
-            && total_h <= self.current.content_h()
-            && total_h > self.current.remaining_h()
-        {
+        let fits_current = total_h <= self.current.remaining_h();
+        let keep_together = matches!(b.style.break_inside, BreakInside::Avoid)
+            && total_h <= self.current.content_h();
+        if !fits_current && keep_together && self.current.has_content {
             self.advance_column_or_page();
         }
         self.update_anchor(b);
 
         let origin_x = self.current.content_x() + indent_pt;
-        let origin_y = self.current.cursor_y;
-        let mut actual_bottom_y = origin_y + total_h;
+        if total_h <= self.current.remaining_h() || keep_together {
+            let origin_y = self.current.cursor_y;
+            let mut actual_bottom_y = origin_y + total_h;
 
-        for (nid, cid) in child_nodes {
-            let Ok(cl) = taffy.layout(nid) else {
-                continue;
-            };
-            let rect = RectPt {
-                x: origin_x + cl.location.x,
-                y: origin_y + cl.location.y,
-                w: cl.size.width.max(1.0),
-                h: cl.size.height.max(1.0),
-            };
-            let child_bottom = self.render_box_in_rect(cid, rect);
-            actual_bottom_y = actual_bottom_y.max(child_bottom);
+            for (nid, cid) in child_nodes {
+                let Ok(cl) = taffy.layout(nid) else {
+                    continue;
+                };
+                let rect = RectPt {
+                    x: origin_x + cl.location.x,
+                    y: origin_y + cl.location.y,
+                    w: cl.size.width.max(1.0),
+                    h: cl.size.height.max(1.0),
+                };
+                let child_bottom = self.render_box_in_rect(cid, rect);
+                actual_bottom_y = actual_bottom_y.max(child_bottom);
+            }
+            self.current.cursor_y = (origin_y + total_h).max(actual_bottom_y) + 8.0;
+            self.current.has_content = true;
+            self.current.mark_col_progress();
+            return;
         }
-        self.current.cursor_y = (origin_y + total_h).max(actual_bottom_y) + 8.0;
-        self.current.has_content = true;
-        self.current.mark_col_progress();
+
+        // Row-band pagination for tall Flex/Grid containers that span multiple pages or columns.
+        let mut laid_out: Vec<(BoxId, RectPt)> = child_nodes
+            .into_iter()
+            .filter_map(|(nid, cid)| {
+                taffy.layout(nid).ok().map(|cl| {
+                    (
+                        cid,
+                        RectPt {
+                            x: cl.location.x,
+                            y: cl.location.y,
+                            w: cl.size.width.max(1.0),
+                            h: cl.size.height.max(1.0),
+                        },
+                    )
+                })
+            })
+            .collect();
+        laid_out.sort_by(|a, b| {
+            a.1.y
+                .total_cmp(&b.1.y)
+                .then_with(|| a.1.x.total_cmp(&b.1.x))
+        });
+
+        struct RowBand {
+            top: f32,
+            bottom: f32,
+            items: Vec<(BoxId, RectPt)>,
+        }
+
+        let mut rows: Vec<RowBand> = Vec::new();
+        for (cid, r) in laid_out {
+            if let Some(last) = rows.last_mut()
+                && r.y < last.bottom - 0.5
+            {
+                last.bottom = last.bottom.max(r.y + r.h);
+                last.items.push((cid, r));
+            } else {
+                rows.push(RowBand {
+                    top: r.y,
+                    bottom: r.y + r.h,
+                    items: vec![(cid, r)],
+                });
+            }
+        }
+
+        let mut prev_row_bottom = 0.0_f32;
+        for (idx, row) in rows.into_iter().enumerate() {
+            let row_h = (row.bottom - row.top).max(1.0);
+            let gap_before = if idx == 0 {
+                row.top.max(0.0)
+            } else {
+                (row.top - prev_row_bottom).max(0.0)
+            };
+            if self.current.has_content && gap_before + row_h > self.current.remaining_h() {
+                self.advance_column_or_page();
+            }
+            let row_origin_y = if !self.current.has_content {
+                self.current.cursor_y
+            } else {
+                self.current.cursor_y + gap_before
+            };
+            let mut actual_row_bottom = row_origin_y + row_h;
+            for (cid, r) in row.items {
+                let rect = RectPt {
+                    x: self.current.content_x() + indent_pt + r.x,
+                    y: row_origin_y + (r.y - row.top),
+                    w: r.w,
+                    h: r.h,
+                };
+                let child_bottom = self.render_box_in_rect(cid, rect);
+                actual_row_bottom = actual_row_bottom.max(child_bottom);
+            }
+            let _ = origin_x;
+            prev_row_bottom = row.bottom;
+            self.current.cursor_y = actual_row_bottom;
+            self.current.has_content = true;
+            self.current.mark_col_progress();
+        }
+        self.current.cursor_y += 8.0;
     }
 
     pub(super) fn render_box_in_rect(&mut self, box_id: BoxId, rect: RectPt) -> f32 {

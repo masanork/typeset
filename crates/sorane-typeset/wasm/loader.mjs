@@ -67,11 +67,39 @@ function toPdfOptionsJson(options) {
   return Object.keys(payload).length > 0 ? JSON.stringify(payload) : undefined;
 }
 
-function addFontEntry(bundle, entry) {
-  const view = entry.bytes instanceof Uint8Array ? entry.bytes : new Uint8Array(entry.bytes);
+function toUint8Array(bytes, label) {
+  if (bytes instanceof Uint8Array) {
+    if (bytes.byteLength === 0) {
+      throw new Error(`${label} must not be empty (expected TTF/OTF/TTC/WOFF/WOFF2 bytes)`);
+    }
+    return bytes;
+  }
+  if (bytes instanceof ArrayBuffer) {
+    if (bytes.byteLength === 0) {
+      throw new Error(`${label} must not be empty (expected TTF/OTF/TTC/WOFF/WOFF2 bytes)`);
+    }
+    return new Uint8Array(bytes);
+  }
+  throw new TypeError(`${label} must be a Uint8Array or ArrayBuffer`);
+}
+
+function addFontEntry(bundle, entry, index = 0) {
+  if (!entry || typeof entry !== "object") {
+    throw new TypeError(`fonts[${index}] must be an object with { role | family, bytes }`);
+  }
+  const label = "family" in entry && entry.family !== undefined
+    ? `fonts[${index}] ("${entry.family}")`
+    : `fonts[${index}] (role "${entry.role}")`;
+  const view = toUint8Array(entry.bytes, `${label}.bytes`);
   const faceIndex = entry.faceIndex ?? 0;
   if ("family" in entry && entry.family !== undefined) {
+    if (typeof entry.family !== "string" || entry.family.trim().length === 0) {
+      throw new TypeError(`fonts[${index}].family must be a non-empty string`);
+    }
     return bundle.addNamedFont(entry.family, entry.weight ?? 400, Boolean(entry.italic), view, faceIndex);
+  }
+  if (typeof entry.role !== "string" || entry.role.trim().length === 0) {
+    throw new TypeError(`fonts[${index}] must specify a non-empty role or family`);
   }
   return bundle.addFont(entry.role, view, faceIndex);
 }
@@ -80,11 +108,11 @@ function wrapFontBundle(raw) {
   const handle = {
     raw,
     addFont(role, bytes, faceIndex = 0) {
-      const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+      const view = toUint8Array(bytes, `addFont("${role}").bytes`);
       return raw.addFont(role, view, faceIndex);
     },
     addNamedFont(family, bytes, options = {}) {
-      const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+      const view = toUint8Array(bytes, `addNamedFont("${family}").bytes`);
       return raw.addNamedFont(
         family,
         options.weight ?? 400,
@@ -118,8 +146,8 @@ export async function createFontBundle(fonts = [], initOptions = {}) {
   const raw = new mod.WasmFontBundle();
   const handle = wrapFontBundle(raw);
   try {
-    for (const entry of fonts) {
-      addFontEntry(raw, entry);
+    for (let i = 0; i < fonts.length; i++) {
+      addFontEntry(raw, fonts[i], i);
     }
     return handle;
   } catch (err) {
@@ -137,8 +165,8 @@ async function withFontBundle(mod, fonts, fn) {
   }
   const bundle = new mod.WasmFontBundle();
   try {
-    for (const entry of fonts) {
-      addFontEntry(bundle, entry);
+    for (let i = 0; i < fonts.length; i++) {
+      addFontEntry(bundle, fonts[i], i);
     }
     return fn(bundle);
   } finally {
@@ -150,6 +178,9 @@ async function withFontBundle(mod, fonts, fn) {
  * Lay out and serialize HTML5 + CSS Paged Media directly into deterministic PDF bytes.
  */
 export async function renderHtmlToPdf(html, fonts, options = {}) {
+  if (typeof html !== "string") {
+    throw new TypeError("html must be a string");
+  }
   const mod = await initTypeset(options);
   const optionsJson = toPdfOptionsJson(options);
   return withFontBundle(mod, fonts, (bundle) =>
@@ -161,6 +192,9 @@ export async function renderHtmlToPdf(html, fonts, options = {}) {
  * Lay out HTML5 + CSS Paged Media and return the paginated FragmentTree as JSON text.
  */
 export async function renderHtmlToFragmentJson(html, fonts, options = {}) {
+  if (typeof html !== "string") {
+    throw new TypeError("html must be a string");
+  }
   const mod = await initTypeset(options);
   return withFontBundle(mod, fonts, (bundle) =>
     mod.renderHtmlToFragmentJson(html, options.extraCss ?? undefined, bundle),

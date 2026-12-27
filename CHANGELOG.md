@@ -5,6 +5,9 @@ All notable changes to `sorane-typeset` and `@sorane/typeset` are documented her
 ## Unreleased
 
 - `font`: Added pure-Rust WOFF and WOFF2 font container decoding (`wuff` `0.2`) in `FontBundle::add_font`, `FontBundle::add_named_font`, inline `@font-face` `data:` URIs, CLI, and `@sorane/typeset` WebAssembly bindings.
+- `layout`: Added row-band pagination across pages and columns for tall `taffy` Flex/Grid containers in `layout_taffy_container` (preserving `break-inside: avoid` keep-together behavior).
+- `wasm`: Added explicit font/HTML input validation diagnostics in `crates/sorane-typeset/wasm/loader.mjs` and documented browser WOFF2 and Cloudflare Workers `wasmBytes` usage in `crates/sorane-typeset/wasm/README.md`.
+- `refactor`: Modularized `inline.rs` into `inline/{mod,color,ruby}.rs`.
 
 ## [0.3.2] - 2026-12-27
 

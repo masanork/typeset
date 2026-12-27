@@ -593,3 +593,70 @@ figure {{
 
     rasterize_all_pages(&pdf);
 }
+
+#[test]
+fn tall_grid_container_paginates_by_row_across_pages() {
+    let fonts = load_test_fonts();
+    let mut cards = String::new();
+    for i in 1..=16 {
+        cards.push_str(&format!(
+            r#"<div class="sorane-card"><h3>GRID_CARD_{i:02}</h3><p>Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda.</p></div>"#
+        ));
+    }
+    let html = format!(
+        r#"<!DOCTYPE html>
+<html>
+<head>
+<style>
+@page {{ size: A5; margin: 36pt; }}
+.grid {{
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12pt;
+}}
+.sorane-card {{
+  border: 1pt solid #cbd5e1;
+  border-radius: 4pt;
+  padding: 8pt;
+  background-color: #f8fafc;
+}}
+</style>
+</head>
+<body>
+  <div class="grid">{cards}</div>
+</body>
+</html>"#
+    );
+
+    let (tree, pdf) = render_html_to_pdf(&html, &[], &fonts, &PdfOptions::default()).unwrap();
+    assert!(
+        tree.pages.len() >= 2,
+        "expected 16-card 2-column grid on A5 to paginate across >= 2 pages, got {}",
+        tree.pages.len()
+    );
+
+    // Every card must appear and stay within the page content box (no bottom overflow).
+    for i in 1..=16 {
+        let needle = format!("GRID_CARD_{i:02}");
+        let mut found = false;
+        for p in &tree.pages {
+            for ti in &p.items {
+                if let DrawItem::TextRun {
+                    text, baseline_y, ..
+                } = &ti.item
+                    && text.contains(&needle)
+                {
+                    found = true;
+                    assert!(
+                        *baseline_y <= p.size.height_pt - 36.0 + 1.0,
+                        "card {needle} overflowed bottom margin: baseline_y={baseline_y} on page height {}",
+                        p.size.height_pt
+                    );
+                }
+            }
+        }
+        assert!(found, "missing card {needle}");
+    }
+
+    rasterize_all_pages(&pdf);
+}

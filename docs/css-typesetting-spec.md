@@ -96,7 +96,7 @@ sorane-mark (Markdown -> HTML / CSS / Metadata IR)
 
 ### 画面専用プロパティの扱い
 
-`assets/sorane-mark.css`（`BASE_CSS`）は Web プレビューと印刷の双方を担うため、画面専用プロパティ（例: `cursor`, `transition`, `user-select`, `overflow-x`, `overflow-y`, `scroll-margin-top`, `outline*`, `box-shadow`, `appearance`, `pointer-events`, `-webkit-overflow-scrolling`, `transform`, `filter`, `clip-path`, `fill`, `stroke` 等）を含む。印刷組版エンジンではこれらをエラーとせず、**安全に無視（graceful ignore）** する契約とする。`tests/typesetting_conformance.rs` の静的検査では、`@media print` 内は厳格なサブセット許可リスト、`BASE_CSS` 全体は「サブセット許可リスト ∪ 画面専用無視リスト」で全プロパティの分類漏れを検知する。
+`assets/sorane-mark.css`（`BASE_CSS`）は Web プレビューと印刷の双方を担うため、画面専用プロパティ（例: `cursor`, `transition`, `user-select`, `overflow-x`, `overflow-y`, `scroll-margin-top`, `outline*`, `box-shadow`, `appearance`, `pointer-events`, `-webkit-overflow-scrolling`, `transform`, `filter`, `clip-path`, `fill`, `stroke` 等）を含む。印刷組版エンジンではこれらをエラーとせず、**安全に無視（graceful ignore）** する契約とする。`sorane-dev/mark` 側の `tests/typesetting_conformance.rs`（および本リポジトリの `crates/sorane-typeset/tests/phase1b_conformance.rs`）の静的検査では、`@media print` 内は厳格なサブセット許可リスト、`BASE_CSS` 全体は「サブセット許可リスト ∪ 画面専用無視リスト」で全プロパティの分類漏れを検知する。
 
 ### 明確な非目標（Out of Scope）
 

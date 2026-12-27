@@ -32,3 +32,36 @@ try {
   fonts.free();
 }
 ```
+
+### Browser (with WOFF2 fonts)
+
+```js
+import { renderHtmlToPdf } from "@sorane/typeset";
+
+const regularWoff2 = await fetch("/fonts/inter-regular.woff2").then((r) => r.arrayBuffer());
+const jpWoff2 = await fetch("/fonts/noto-sans-jp.woff2").then((r) => r.arrayBuffer());
+
+const pdf = await renderHtmlToPdf("<!doctype html><html lang='ja'><body><p>組版</p></body></html>", [
+  { role: "regular", bytes: regularWoff2 },
+  { role: "cjk-fallback", bytes: jpWoff2 },
+]);
+```
+
+### Cloudflare Workers (`wasmBytes` precompiled module)
+
+```js
+import { renderHtmlToPdf } from "@sorane/typeset";
+import wasmModule from "@sorane/typeset/compact/sorane_typeset_bg.wasm";
+
+export default {
+  async fetch() {
+    const pdf = await renderHtmlToPdf("<!doctype html><h1>Edge PDF</h1>", [
+      { role: "regular", bytes: fontBytes },
+    ], {
+      variant: "compact",
+      wasmBytes: wasmModule,
+    });
+    return new Response(pdf, { headers: { "content-type": "application/pdf" } });
+  },
+};
+```
