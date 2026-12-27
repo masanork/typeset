@@ -81,12 +81,13 @@ See [`wasm/README.md`](wasm/README.md) for the JavaScript/TypeScript API (`addFo
 
 ## `sorane-preview` Integration
 
-`sorane-preview` exposes `GET /<token>/export.pdf` (and an **Export PDF** button in the header toolbar) that renders the active document (including live `--editor-sync` overlays, `audience`, and `target` overrides) into standalone HTML and pipes it through the `sorane-typeset` CLI binary:
+`sorane-preview` (provided by [`sorane-dev/mark`](https://github.com/sorane-dev/mark)) exposes `GET /<token>/export.pdf` (and an **Export PDF** button in the header toolbar) that renders the active document (including live `--editor-sync` overlays, `audience`, and `target` overrides) into standalone HTML and pipes it through the `sorane-typeset` CLI binary:
 
 ```sh
 cargo build --locked -p sorane-typeset --features cli
+# From a sorane-dev/mark checkout:
 cargo run --locked --features preview-server --bin sorane-preview -- \
-  --watch --typeset-bin target/debug/sorane-typeset --pdf-page-size A4 examples/preview.md
+  --watch --typeset-bin /path/to/typeset/target/debug/sorane-typeset --pdf-page-size A4 examples/preview.md
 ```
 
 Additional flags: `--pdf-writing-mode horizontal|vertical`, `--pdf-font-regular`, `--pdf-font-bold`, `--pdf-font-italic`, `--pdf-font-bold-italic`, `--pdf-font-mono`, and `--pdf-font-cjk`.

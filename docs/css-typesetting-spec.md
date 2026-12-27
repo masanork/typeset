@@ -7,7 +7,7 @@ section: Reference
 
 # Pure Rust CSS Paged Media 組版サブセット仕様（Phase 0）
 
-[README](../README.md) · [Syntax Quick Reference](syntax-reference.md) · [Editions, Publication Markup, and References](editions-and-publication.md)
+[README](../README.md) · [Syntax Quick Reference (`sorane-dev/mark`)](https://github.com/sorane-dev/mark/blob/main/docs/syntax-reference.md) · [Editions, Publication Markup, and References (`sorane-dev/mark`)](https://github.com/sorane-dev/mark/blob/main/docs/editions-and-publication.md)
 
 本ドキュメントは、ブラウザ（Chromium 等）に依存せず Pure Rust で Vivliostyle 相当の書籍・技術書・公文書組版を実現するための **Phase 0 仕様書（Normative Contract）** である。対象を汎用 Web CSS ではなく「組版用 CSS Paged Media サブセット」に限定し、Markdown タグレベルでは `soraneDocs`（`sorane-dev/docs`）との互換性を目標に定める。
 

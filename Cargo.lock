@@ -1489,9 +1489,9 @@ dependencies = [
 
 [[package]]
 name = "sorane-xml"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ccd845f750803470cdd36749a6bfd386480c23cc65e4d88e1aa753fb19d0d51b"
+checksum = "dfbf22b3ca19e7a0afaf2174bc080270deb9808ea7771ffbb8794461186359f4"
 dependencies = [
  "base64 0.23.1",
  "encoding_rs",

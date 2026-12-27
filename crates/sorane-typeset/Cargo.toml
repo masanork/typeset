@@ -49,4 +49,4 @@ wasm-bindgen = { version = "=0.2.128", optional = true }
 [dev-dependencies]
 hayro = "0.7"
 sorane-mark = { version = "0.14", default-features = false }
-sorane-xml = "0.13"
+sorane-xml = "0.14"
