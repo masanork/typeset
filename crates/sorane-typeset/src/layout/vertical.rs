@@ -1048,16 +1048,36 @@ impl Paginator<'_> {
                 band_w,
             );
             let pad = 4.0_f32;
+            let table_explicit_fs = b.style.has_explicit_font_size();
             let col_widths = self.compute_table_column_widths(
                 total_cols,
                 band_w,
                 pad,
                 &[&raw_hdr, &raw_body, &raw_ftr],
                 &parts.col_width_hints,
+                table_explicit_fs,
             );
-            let hdr_sec = self.measure_table_section(&parts.header_rows, raw_hdr, &col_widths, pad);
-            let body_sec = self.measure_table_section(&parts.body_rows, raw_body, &col_widths, pad);
-            let ftr_sec = self.measure_table_section(&parts.footer_rows, raw_ftr, &col_widths, pad);
+            let hdr_sec = self.measure_table_section(
+                &parts.header_rows,
+                raw_hdr,
+                &col_widths,
+                pad,
+                table_explicit_fs,
+            );
+            let body_sec = self.measure_table_section(
+                &parts.body_rows,
+                raw_body,
+                &col_widths,
+                pad,
+                table_explicit_fs,
+            );
+            let ftr_sec = self.measure_table_section(
+                &parts.footer_rows,
+                raw_ftr,
+                &col_widths,
+                pad,
+                table_explicit_fs,
+            );
             let caption_w = col_widths.iter().sum::<f32>().max(band_w.min(48.0));
             let top_cap_lines: Vec<Vec<crate::inline::ShapedLine>> = parts
                 .top_captions
@@ -1075,17 +1095,26 @@ impl Paginator<'_> {
                     .map(|ls| ls.iter().map(|l| l.line_height_pt).sum::<f32>() + 3.0)
                     .sum()
             };
+            let has_hdr = !hdr_sec.cells.is_empty();
+            let has_body = !body_sec.cells.is_empty();
+            let has_ftr = !ftr_sec.cells.is_empty();
             let header_band = super::table::TableBand {
                 table: b.id,
                 first_row: 0,
                 repeated: false,
+                draw_top_rule: true,
+                draw_bottom_rule: !has_body && !has_ftr,
             };
             let body_band = super::table::TableBand {
                 first_row: hdr_sec.row_ids.len(),
+                draw_top_rule: !has_hdr,
+                draw_bottom_rule: !has_ftr,
                 ..header_band
             };
             let footer_band = super::table::TableBand {
                 first_row: hdr_sec.row_ids.len() + body_sec.row_ids.len(),
+                draw_top_rule: !has_hdr && !has_body,
+                draw_bottom_rule: true,
                 ..header_band
             };
             let est_h: f32 = cap_h(&top_cap_lines)

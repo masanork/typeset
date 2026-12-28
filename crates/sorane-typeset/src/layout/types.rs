@@ -643,6 +643,36 @@ pub(super) struct RawTableCell {
     pub(super) box_id: BoxId,
 }
 
+pub(super) enum TableCellFlowItem {
+    Line {
+        y_offset: f32,
+        x_offset: f32,
+        line: ShapedLine,
+    },
+    PreBackground {
+        y_offset: f32,
+        w: f32,
+        h: f32,
+        fill: PaintColor,
+        stroke: Option<(PaintColor, f32)>,
+    },
+    Svg {
+        y_offset: f32,
+        x_offset: f32,
+        w: f32,
+        h: f32,
+        svg_bytes: Vec<u8>,
+    },
+    RasterImage {
+        y_offset: f32,
+        x_offset: f32,
+        w: f32,
+        h: f32,
+        data: Vec<u8>,
+        format: ImageFormat,
+    },
+}
+
 pub(super) struct PlacedTableCell {
     pub(super) row: usize,
     pub(super) col: usize,
@@ -651,7 +681,11 @@ pub(super) struct PlacedTableCell {
     pub(super) is_header: bool,
     pub(super) header_scope: HeaderScope,
     pub(super) box_id: BoxId,
-    pub(super) lines: Vec<ShapedLine>,
+    pub(super) items: Vec<TableCellFlowItem>,
+    pub(super) content_h: f32,
+    pub(super) pad_top: f32,
+    pub(super) pad_bottom: f32,
+    pub(super) pad_left: f32,
 }
 
 pub(super) struct MeasuredTableSection<'a> {
@@ -864,50 +898,55 @@ pub(in crate::layout) fn eval_margin_box_spans(
     total_pages: usize,
     font_size_pt: f32,
     bold: bool,
+    italic: bool,
+    font_family: Option<&str>,
+    letter_spacing_pt: f32,
     paint: PaintColor,
 ) -> Vec<InlineSpan> {
     let ContentValue::Items(items) = content else {
         return Vec::new();
+    };
+    let make_span = |text: String| -> InlineSpan {
+        let has_newline = text.contains('\n');
+        let mut span = InlineSpan::plain_paint(text, font_size_pt, bold, false, paint.clone());
+        span.italic = italic;
+        span.font_family = font_family.map(str::to_owned);
+        span.letter_spacing_pt = letter_spacing_pt;
+        if has_newline {
+            span.preserve_whitespace = true;
+        }
+        span
     };
     let mut out = Vec::new();
     for item in items {
         match item {
             ContentItem::Text(t) => {
                 if !t.is_empty() {
-                    out.push(InlineSpan::plain_paint(
-                        t.clone(),
-                        font_size_pt,
-                        bold,
-                        false,
-                        paint.clone(),
-                    ));
+                    out.push(make_span(t.clone()));
                 }
             }
             ContentItem::StringRef { name, policy } => {
                 if let Some(v) = running_strings.get(name).and_then(|e| e.resolve(policy))
                     && !v.is_empty()
                 {
-                    out.push(InlineSpan::plain_paint(
-                        v.clone(),
-                        font_size_pt,
-                        bold,
-                        false,
-                        paint.clone(),
-                    ));
+                    out.push(make_span(v.clone()));
                 }
             }
             ContentItem::Element { name, policy } => {
                 if let Some(el) = running_elements.get(name).and_then(|e| e.resolve(policy)) {
                     if !el.spans.is_empty() {
-                        out.extend(el.spans.iter().cloned());
+                        for s in &el.spans {
+                            let mut cloned = s.clone();
+                            if cloned.font_family.is_none() && font_family.is_some() {
+                                cloned.font_family = font_family.map(str::to_owned);
+                            }
+                            if letter_spacing_pt != 0.0 && cloned.letter_spacing_pt == 0.0 {
+                                cloned.letter_spacing_pt = letter_spacing_pt;
+                            }
+                            out.push(cloned);
+                        }
                     } else if !el.text.is_empty() {
-                        out.push(InlineSpan::plain_paint(
-                            el.text.clone(),
-                            font_size_pt,
-                            bold,
-                            false,
-                            paint.clone(),
-                        ));
+                        out.push(make_span(el.text.clone()));
                     }
                 }
             }
@@ -923,13 +962,7 @@ pub(in crate::layout) fn eval_margin_box_spans(
                 };
                 let formatted = counter_styles.format_representation(val, style.as_deref());
                 if !formatted.is_empty() {
-                    out.push(InlineSpan::plain_paint(
-                        formatted,
-                        font_size_pt,
-                        bold,
-                        false,
-                        paint.clone(),
-                    ));
+                    out.push(make_span(formatted));
                 }
             }
             ContentItem::Counters {
@@ -948,13 +981,7 @@ pub(in crate::layout) fn eval_margin_box_spans(
                     .collect::<Vec<_>>()
                     .join(separator);
                 if !formatted.is_empty() {
-                    out.push(InlineSpan::plain_paint(
-                        formatted,
-                        font_size_pt,
-                        bold,
-                        false,
-                        paint.clone(),
-                    ));
+                    out.push(make_span(formatted));
                 }
             }
             _ => {}

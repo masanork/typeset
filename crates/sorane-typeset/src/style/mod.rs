@@ -10,16 +10,17 @@ use crate::css::{Stylesheet, parse_stylesheet};
 
 pub use cascade::compute_styles;
 pub use page::{
-    PageMarks, PageMasterSet, ResolvedFootnoteArea, ResolvedMarginBox, ResolvedPageMaster,
+    MarginBoxBorder, MarginBoxDecorations, PageMarks, PageMasterSet, ResolvedFootnoteArea,
+    ResolvedMarginBox, ResolvedPageMaster,
 };
 pub use types::{
     AlignItemsStyle, BorderStyle, BoxDecorationBreak, BreakInside, BreakValue, CaptionSide,
     ClearValue, ColumnFill, ColumnSpan, ComputedStyle, Direction, Display, FlexDirectionStyle,
     FlexWrapStyle, FloatValue, FontOpticalSizing, FootnoteDisplay, FootnotePolicy,
     HangingPunctuation, Hyphens, JustifyContentStyle, LineBreak, LogicalEdges, MarginTrim,
-    ObjectFit, PhysicalEdges, PositionValue, PseudoStyles, RubyAlign, RubyPosition, StyledTree,
-    TextAlign, TextAlignLast, TextAutospace, TextCombineUpright, TextOrientation, TextSpacingTrim,
-    TextWrap, UnicodeBidi, WritingMode,
+    ObjectFit, OverflowWrap, PhysicalEdges, PositionValue, PseudoStyles, RubyAlign, RubyPosition,
+    StyledTree, TextAlign, TextAlignLast, TextAutospace, TextCombineUpright, TextOrientation,
+    TextSpacingTrim, TextWrap, UnicodeBidi, VerticalAlign, WritingMode,
 };
 
 /// Minimal user-agent print stylesheet establishing HTML element defaults.
@@ -52,7 +53,7 @@ h4 { display: block; font-size: 1em; font-weight: 700; margin: 1em 0; }
 h5 { display: block; font-size: 0.83em; font-weight: 700; margin: 1.17em 0; }
 h6 { display: block; font-size: 0.67em; font-weight: 700; margin: 1.33em 0; }
 p { margin-block: 0.8em; }
-pre { white-space: pre; font-family: monospace; }
+pre { white-space: pre; font-family: monospace; font-size: 8.5pt; }
 code, kbd, samp { font-family: monospace; }
 strong, b, th { font-weight: 700; }
 em, i { font-style: italic; }

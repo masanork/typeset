@@ -946,6 +946,92 @@ impl ComputedStyle {
         }
     }
 
+    /// Resolved CSS `vertical-align` keyword for table cells and inline boxes.
+    pub fn vertical_align(&self) -> VerticalAlign {
+        match self
+            .custom_properties
+            .get("--sorane-local-vertical-align")
+            .map(|v| v.trim().to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("middle") => VerticalAlign::Middle,
+            Some("bottom" | "text-bottom") => VerticalAlign::Bottom,
+            Some("baseline") => VerticalAlign::Baseline,
+            _ => VerticalAlign::Top,
+        }
+    }
+
+    /// Resolved CSS `overflow-wrap` / `word-wrap` / `word-break` wrapping policy.
+    pub fn overflow_wrap(&self) -> OverflowWrap {
+        match self
+            .custom_properties
+            .get("--sorane-overflow-wrap")
+            .map(|v| v.trim().to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("anywhere") => OverflowWrap::Anywhere,
+            Some("break-word" | "break-all") => OverflowWrap::BreakWord,
+            _ => OverflowWrap::Normal,
+        }
+    }
+
+    /// Whether the element declared any explicit `border*` CSS property.
+    pub(crate) fn has_explicit_border(&self) -> bool {
+        self.custom_properties
+            .get("--sorane-local-border-explicit")
+            .is_some_and(|v| v == "1")
+    }
+
+    /// Whether the element declared an explicit `font-size` CSS property.
+    pub(crate) fn has_explicit_font_size(&self) -> bool {
+        self.custom_properties
+            .get("--sorane-local-font-size-explicit")
+            .is_some_and(|v| v == "1")
+    }
+
+    /// Per-side border color override (`top`, `right`, `bottom`, `left`), falling back to `self.border_color`.
+    pub(crate) fn side_border_color(&self, side: &str) -> Option<&str> {
+        let key = match side {
+            "top" => "--sorane-local-border-top-color",
+            "right" => "--sorane-local-border-right-color",
+            "bottom" => "--sorane-local-border-bottom-color",
+            "left" => "--sorane-local-border-left-color",
+            _ => return self.border_color.as_deref(),
+        };
+        self.custom_properties
+            .get(key)
+            .map(String::as_str)
+            .or_else(|| {
+                if (side == "left" && !self.writing_mode.is_vertical())
+                    || (side == "top" && self.writing_mode.is_vertical())
+                {
+                    self.border_inline_start_color.as_deref()
+                } else {
+                    None
+                }
+            })
+            .or(self.border_color.as_deref())
+    }
+
+    /// Per-side border style override (`top`, `right`, `bottom`, `left`), falling back to `self.border_style`.
+    pub(crate) fn side_border_style(&self, side: &str) -> BorderStyle {
+        let key = match side {
+            "top" => "--sorane-local-border-top-style",
+            "right" => "--sorane-local-border-right-style",
+            "bottom" => "--sorane-local-border-bottom-style",
+            "left" => "--sorane-local-border-left-style",
+            _ => return self.border_style,
+        };
+        match self.custom_properties.get(key).map(String::as_str) {
+            Some("none" | "hidden") => BorderStyle::None,
+            Some("dashed") => BorderStyle::Dashed,
+            Some("dotted") => BorderStyle::Dotted,
+            Some("double") => BorderStyle::Double,
+            Some("solid") => BorderStyle::Solid,
+            _ => self.border_style,
+        }
+    }
+
     /// Merge `font-variant-*` and `font-feature-settings` into a canonical OpenType feature list
     /// where explicit `font-feature-settings` takes precedence per CSS Fonts Level 3/4.
     pub fn resolved_font_features(&self) -> Vec<OpenTypeFeature> {
@@ -960,6 +1046,12 @@ impl ComputedStyle {
     }
 
     pub(crate) fn inherit_from(parent: &Self) -> Self {
+        let inherited_custom = parent
+            .custom_properties
+            .iter()
+            .filter(|(k, _)| !k.starts_with("--sorane-local-"))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
         Self {
             writing_mode: parent.writing_mode,
             direction: parent.direction,
@@ -999,10 +1091,38 @@ impl ComputedStyle {
             list_style_type: parent.list_style_type.clone(),
             orphans: parent.orphans,
             widows: parent.widows,
-            custom_properties: parent.custom_properties.clone(),
+            custom_properties: inherited_custom,
             ..Self::default()
         }
     }
+}
+
+/// CSS `vertical-align` keyword for table cells.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub enum VerticalAlign {
+    /// Align cell content to the top edge (default).
+    #[default]
+    Top,
+    /// Vertically center cell content within the row height.
+    Middle,
+    /// Align cell content to the bottom edge.
+    Bottom,
+    /// Align to text baseline.
+    Baseline,
+}
+
+/// CSS `overflow-wrap` / `word-wrap` / `word-break` wrapping policy.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub enum OverflowWrap {
+    /// Normal word/character boundary breaking.
+    #[default]
+    Normal,
+    /// Break long unbreakable words when they would overflow the line box.
+    BreakWord,
+    /// Allow breaking at any grapheme boundary to prevent overflow.
+    Anywhere,
 }
 
 /// Resolved pseudo-element styles attached to a DOM element.

@@ -27,8 +27,9 @@ use crate::{
         layout_inline_spans_with_policy, parse_css_paint_color,
     },
     style::{
-        BreakInside, BreakValue, ClearValue, ColumnFill, ColumnSpan, FloatValue, PageMasterSet,
-        PositionValue, ResolvedPageMaster, TextAlign, WritingMode,
+        BorderStyle, BreakInside, BreakValue, ClearValue, ColumnFill, ColumnSpan, FloatValue,
+        MarginBoxDecorations, PageMasterSet, PositionValue, ResolvedPageMaster, TextAlign,
+        VerticalAlign, WritingMode,
     },
 };
 
@@ -37,8 +38,8 @@ use types::{
     ActiveContainerAxis, ActiveContainerFrame, ActiveInlineFloat, AnchorText, ContainerChromeSpec,
     CounterState, PreparedFootnote, PreparedPageFloat, RunningElementData, RunningEntry,
     SavedColumnState, SvgFontDb, contains_replaced, eval_margin_box_spans, make_box_chrome_items,
-    make_rect_item, parse_column_rule, push_decorated_run, resolve_horizontal_box_bounds,
-    resolve_target_id, shift_draw_items_xy, shift_draw_items_y,
+    make_rect_item, parse_column_rule, push_decorated_run, push_styled_line,
+    resolve_horizontal_box_bounds, resolve_target_id, shift_draw_items_xy, shift_draw_items_y,
 };
 pub use types::{
     AnchorTarget, ConvergenceInfo, DrawItem, FragmentTree, HeaderScope, ImageFormat, IndexEntry,
@@ -410,6 +411,7 @@ impl ActivePage {
             running_strings: self.running_strings,
             running_elements: self.running_elements,
             page_counters: self.page_counters,
+            is_blank: !self.has_content,
         }
     }
 }
@@ -420,6 +422,7 @@ struct CompletedPage {
     running_strings: BTreeMap<String, RunningEntry<String>>,
     running_elements: BTreeMap<String, RunningEntry<RunningElementData>>,
     page_counters: BTreeMap<String, Vec<i32>>,
+    is_blank: bool,
 }
 
 const MAX_LAYOUT_DEPTH: usize = 64;
@@ -2769,6 +2772,7 @@ impl<'a> Paginator<'a> {
             running_strings,
             running_elements,
             page_counters,
+            is_blank,
         } in self.completed
         {
             let mut prefix_items = Vec::new();
@@ -2801,19 +2805,193 @@ impl<'a> Paginator<'a> {
                 page.items = prefix_items;
             }
 
-            // 2. Evaluate running header / footer margin boxes.
+            // 2. Evaluate all 16 CSS Paged Media margin boxes (top, bottom, corners, left, right).
             let content_w =
                 (page.size.width_pt - page.margin_pt.left - page.margin_pt.right).max(72.0);
+            let content_h =
+                (page.size.height_pt - page.margin_pt.top - page.margin_pt.bottom).max(72.0);
+            let box_decos = self.masters.resolve_margin_box_decorations(
+                page.page_name.as_deref(),
+                page.page_number,
+                is_blank,
+                self.rtl_progression,
+            );
+            let default_deco = MarginBoxDecorations::default();
+
             for (box_type, mb) in &master.margin_boxes {
-                let (is_top, align) = match box_type {
-                    MarginBoxType::TopLeft => (true, TextAlign::Left),
-                    MarginBoxType::TopCenter => (true, TextAlign::Center),
-                    MarginBoxType::TopRight => (true, TextAlign::Right),
-                    MarginBoxType::BottomLeft => (false, TextAlign::Left),
-                    MarginBoxType::BottomCenter => (false, TextAlign::Center),
-                    MarginBoxType::BottomRight => (false, TextAlign::Right),
-                    _ => continue,
+                let deco = box_decos.get(box_type).unwrap_or(&default_deco);
+                let (
+                    slot_x,
+                    slot_y,
+                    slot_w,
+                    slot_h,
+                    default_align,
+                    default_valign,
+                    is_top_band,
+                    is_bottom_band,
+                ) = match box_type {
+                    MarginBoxType::TopLeft => (
+                        page.margin_pt.left,
+                        0.0,
+                        content_w,
+                        page.margin_pt.top,
+                        TextAlign::Left,
+                        VerticalAlign::Middle,
+                        true,
+                        false,
+                    ),
+                    MarginBoxType::TopCenter => (
+                        page.margin_pt.left,
+                        0.0,
+                        content_w,
+                        page.margin_pt.top,
+                        TextAlign::Center,
+                        VerticalAlign::Middle,
+                        true,
+                        false,
+                    ),
+                    MarginBoxType::TopRight => (
+                        page.margin_pt.left,
+                        0.0,
+                        content_w,
+                        page.margin_pt.top,
+                        TextAlign::Right,
+                        VerticalAlign::Middle,
+                        true,
+                        false,
+                    ),
+                    MarginBoxType::BottomLeft => (
+                        page.margin_pt.left,
+                        page.size.height_pt - page.margin_pt.bottom,
+                        content_w,
+                        page.margin_pt.bottom,
+                        TextAlign::Left,
+                        VerticalAlign::Middle,
+                        false,
+                        true,
+                    ),
+                    MarginBoxType::BottomCenter => (
+                        page.margin_pt.left,
+                        page.size.height_pt - page.margin_pt.bottom,
+                        content_w,
+                        page.margin_pt.bottom,
+                        TextAlign::Center,
+                        VerticalAlign::Middle,
+                        false,
+                        true,
+                    ),
+                    MarginBoxType::BottomRight => (
+                        page.margin_pt.left,
+                        page.size.height_pt - page.margin_pt.bottom,
+                        content_w,
+                        page.margin_pt.bottom,
+                        TextAlign::Right,
+                        VerticalAlign::Middle,
+                        false,
+                        true,
+                    ),
+                    MarginBoxType::TopLeftCorner => (
+                        0.0,
+                        0.0,
+                        page.margin_pt.left,
+                        page.margin_pt.top,
+                        TextAlign::Center,
+                        VerticalAlign::Middle,
+                        true,
+                        false,
+                    ),
+                    MarginBoxType::TopRightCorner => (
+                        page.size.width_pt - page.margin_pt.right,
+                        0.0,
+                        page.margin_pt.right,
+                        page.margin_pt.top,
+                        TextAlign::Center,
+                        VerticalAlign::Middle,
+                        true,
+                        false,
+                    ),
+                    MarginBoxType::BottomLeftCorner => (
+                        0.0,
+                        page.size.height_pt - page.margin_pt.bottom,
+                        page.margin_pt.left,
+                        page.margin_pt.bottom,
+                        TextAlign::Center,
+                        VerticalAlign::Middle,
+                        false,
+                        true,
+                    ),
+                    MarginBoxType::BottomRightCorner => (
+                        page.size.width_pt - page.margin_pt.right,
+                        page.size.height_pt - page.margin_pt.bottom,
+                        page.margin_pt.right,
+                        page.margin_pt.bottom,
+                        TextAlign::Center,
+                        VerticalAlign::Middle,
+                        false,
+                        true,
+                    ),
+                    MarginBoxType::LeftTop => (
+                        0.0,
+                        page.margin_pt.top,
+                        page.margin_pt.left,
+                        content_h,
+                        TextAlign::Center,
+                        VerticalAlign::Top,
+                        false,
+                        false,
+                    ),
+                    MarginBoxType::LeftMiddle => (
+                        0.0,
+                        page.margin_pt.top,
+                        page.margin_pt.left,
+                        content_h,
+                        TextAlign::Center,
+                        VerticalAlign::Middle,
+                        false,
+                        false,
+                    ),
+                    MarginBoxType::LeftBottom => (
+                        0.0,
+                        page.margin_pt.top,
+                        page.margin_pt.left,
+                        content_h,
+                        TextAlign::Center,
+                        VerticalAlign::Bottom,
+                        false,
+                        false,
+                    ),
+                    MarginBoxType::RightTop => (
+                        page.size.width_pt - page.margin_pt.right,
+                        page.margin_pt.top,
+                        page.margin_pt.right,
+                        content_h,
+                        TextAlign::Center,
+                        VerticalAlign::Top,
+                        false,
+                        false,
+                    ),
+                    MarginBoxType::RightMiddle => (
+                        page.size.width_pt - page.margin_pt.right,
+                        page.margin_pt.top,
+                        page.margin_pt.right,
+                        content_h,
+                        TextAlign::Center,
+                        VerticalAlign::Middle,
+                        false,
+                        false,
+                    ),
+                    MarginBoxType::RightBottom => (
+                        page.size.width_pt - page.margin_pt.right,
+                        page.margin_pt.top,
+                        page.margin_pt.right,
+                        content_h,
+                        TextAlign::Center,
+                        VerticalAlign::Bottom,
+                        false,
+                        false,
+                    ),
                 };
+
                 let font_size_pt = mb.font_size_pt.unwrap_or(9.0);
                 let paint = mb
                     .color
@@ -2823,6 +3001,9 @@ impl<'a> Paginator<'a> {
                 let bold = mb
                     .bold
                     .unwrap_or(matches!(box_type, MarginBoxType::TopCenter));
+                let italic = deco.italic.unwrap_or(false);
+                let letter_spacing_pt = deco.letter_spacing_pt.unwrap_or(0.0);
+                let align = deco.text_align.unwrap_or(default_align);
                 let spans = eval_margin_box_spans(
                     &mb.content,
                     &running_strings,
@@ -2833,53 +3014,166 @@ impl<'a> Paginator<'a> {
                     total_pages,
                     font_size_pt,
                     bold,
-                    paint,
+                    italic,
+                    deco.font_family.as_deref(),
+                    letter_spacing_pt,
+                    paint.clone(),
                 );
-                if spans.is_empty()
-                    || spans.iter().all(|s| {
+                let has_text_content = !spans.is_empty()
+                    && !spans.iter().all(|s| {
                         s.text.trim().is_empty()
                             && s.inline_ruby.is_none()
                             && s.inline_math.is_none()
-                    })
-                {
+                    });
+                let has_explicit_content =
+                    !matches!(mb.content, crate::css::values::ContentValue::None);
+                if !has_text_content && !(has_explicit_content && deco.has_any_border()) {
                     continue;
                 }
-                let lines = layout_inline_spans(&spans, content_w, align, Some(1.2), self.fonts);
-                if let Some(line) = lines.first() {
-                    let baseline_y = if is_top {
+
+                let inner_x = slot_x + deco.padding_pt.left;
+                let inner_w = (slot_w - deco.padding_pt.left - deco.padding_pt.right).max(12.0);
+                let lines = if has_text_content {
+                    layout_inline_spans(&spans, inner_w, align, Some(1.2), self.fonts)
+                } else {
+                    Vec::new()
+                };
+
+                let total_lines_h: f32 = lines.iter().map(|l| l.line_height_pt).sum();
+                let first_baseline_y = if lines.len() == 1
+                    && deco.vertical_align.is_none()
+                    && deco.padding_pt.top == 0.0
+                    && deco.padding_pt.bottom == 0.0
+                    && (is_top_band || is_bottom_band)
+                {
+                    if is_top_band {
                         (page.margin_pt.top * 0.55).max(font_size_pt + 2.0)
                     } else {
                         page.size.height_pt - (page.margin_pt.bottom * 0.45).max(10.0)
+                    }
+                } else {
+                    let avail_h = (slot_h - deco.padding_pt.top - deco.padding_pt.bottom).max(0.0);
+                    let top_offset = match deco.vertical_align.unwrap_or(default_valign) {
+                        VerticalAlign::Top | VerticalAlign::Baseline => 0.0,
+                        VerticalAlign::Middle => ((avail_h - total_lines_h) * 0.5).max(0.0),
+                        VerticalAlign::Bottom => (avail_h - total_lines_h).max(0.0),
                     };
-                    if let Some(fill) = mb
-                        .background_color
-                        .as_deref()
-                        .and_then(parse_css_paint_color)
-                        && let Some(first) = line.runs.first()
-                        && let Some(last) = line.runs.last()
-                    {
-                        let padding = font_size_pt * 0.45;
-                        let left = first.inline_offset_pt;
-                        let right = last.inline_offset_pt + last.advance_pt;
+                    let first_ascent = lines.first().map_or(font_size_pt * 0.85, |l| l.ascent_pt);
+                    slot_y + deco.padding_pt.top + top_offset + first_ascent
+                };
+
+                if let Some(fill) = mb
+                    .background_color
+                    .as_deref()
+                    .and_then(parse_css_paint_color)
+                    && !lines.is_empty()
+                {
+                    let mut min_left = f32::INFINITY;
+                    let mut max_right = f32::NEG_INFINITY;
+                    for line in &lines {
+                        if let (Some(first), Some(last)) = (line.runs.first(), line.runs.last()) {
+                            min_left = min_left.min(first.inline_offset_pt);
+                            max_right = max_right.max(last.inline_offset_pt + last.advance_pt);
+                        }
+                    }
+                    if min_left.is_finite() && max_right.is_finite() {
+                        let pad_h = font_size_pt * 0.45;
+                        let first_ascent = lines[0].ascent_pt;
+                        let last_descent = lines.last().map_or(0.0, |l| l.descent_pt);
                         let rect = RectPt {
-                            x: page.margin_pt.left + left - padding,
-                            y: baseline_y - line.ascent_pt,
-                            w: right - left + 2.0 * padding,
-                            h: line.ascent_pt + line.descent_pt,
+                            x: inner_x + min_left - pad_h,
+                            y: first_baseline_y - first_ascent,
+                            w: (max_right - min_left) + 2.0 * pad_h,
+                            h: total_lines_h - lines[0].line_height_pt
+                                + first_ascent
+                                + last_descent,
                         };
                         page.items.push(TaggedDrawItem {
                             item: make_rect_item(rect, 0.0, Some(fill), None),
                             tag: SemanticTag::Artifact,
                         });
                     }
+                }
+
+                let mut cur_baseline = first_baseline_y;
+                for line in &lines {
                     for run in &line.runs {
                         push_decorated_run(
                             &mut page.items,
                             run,
-                            page.margin_pt.left,
-                            baseline_y,
+                            inner_x,
+                            cur_baseline,
                             &SemanticTag::Artifact,
                         );
+                    }
+                    cur_baseline += line.line_height_pt;
+                }
+
+                if deco.has_any_border() {
+                    let rule_top = if is_bottom_band {
+                        slot_y + deco.padding_pt.top.max(4.0)
+                    } else {
+                        slot_y + deco.padding_pt.top
+                    };
+                    let rule_bottom = if is_top_band {
+                        (slot_y + slot_h - deco.padding_pt.bottom.max(4.0)).max(rule_top + 1.0)
+                    } else {
+                        slot_y + slot_h - deco.padding_pt.bottom
+                    };
+                    let rule_left = slot_x;
+                    let rule_right = slot_x + slot_w;
+                    let edge_specs = [
+                        (&deco.border_top, rule_left, rule_top, rule_right, rule_top),
+                        (
+                            &deco.border_right,
+                            rule_right,
+                            rule_top,
+                            rule_right,
+                            rule_bottom,
+                        ),
+                        (
+                            &deco.border_bottom,
+                            rule_left,
+                            rule_bottom,
+                            rule_right,
+                            rule_bottom,
+                        ),
+                        (
+                            &deco.border_left,
+                            rule_left,
+                            rule_top,
+                            rule_left,
+                            rule_bottom,
+                        ),
+                    ];
+                    for (border_opt, x1, y1, x2, y2) in edge_specs {
+                        if let Some(border) = border_opt
+                            && border.width_pt > 0.0
+                            && border.style != BorderStyle::None
+                        {
+                            let color = border
+                                .color
+                                .as_deref()
+                                .and_then(parse_css_paint_color)
+                                .unwrap_or_else(|| paint.clone());
+                            let mut line_items = Vec::new();
+                            push_styled_line(
+                                &mut line_items,
+                                x1,
+                                y1,
+                                x2,
+                                y2,
+                                &color,
+                                border.width_pt,
+                                border.style,
+                            );
+                            for item in line_items {
+                                page.items.push(TaggedDrawItem {
+                                    tag: SemanticTag::Artifact,
+                                    item,
+                                });
+                            }
+                        }
                     }
                 }
             }
