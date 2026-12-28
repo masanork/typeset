@@ -3027,7 +3027,8 @@ impl<'a> Paginator<'a> {
                     });
                 let has_explicit_content =
                     !matches!(mb.content, crate::css::values::ContentValue::None);
-                if !has_text_content && !(has_explicit_content && deco.has_any_border()) {
+                let has_border_only = has_explicit_content && deco.has_any_border();
+                if !has_text_content && !has_border_only {
                     continue;
                 }
 
