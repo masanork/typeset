@@ -768,6 +768,7 @@ impl PendingLine {
                 is_rtl,
                 &span.font_features,
                 &resolved_vars,
+                span.lang.as_deref(),
                 span.letter_spacing_pt,
             )
         });
@@ -982,6 +983,7 @@ impl PendingLine {
                     is_rtl,
                     &run.font_features,
                     &run.font_variations,
+                    run.lang.as_deref(),
                 );
                 run.advance_pt = apply_letter_spacing(
                     &mut shaped.glyphs,
@@ -1691,6 +1693,7 @@ pub(crate) fn layout_inline_spans_with_policy_session(
                         false,
                         &[],
                         &[],
+                        span.lang.as_deref(),
                         0.0,
                     );
                     if let Some((last_fid, last_s)) = parts.last_mut()
@@ -1885,6 +1888,7 @@ fn measure_run_width(
         is_rtl,
         &span.font_features,
         &resolved_vars,
+        span.lang.as_deref(),
         span.letter_spacing_pt,
     )
 }
