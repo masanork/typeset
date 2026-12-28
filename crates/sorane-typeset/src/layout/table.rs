@@ -5,8 +5,13 @@
 use crate::{
     box_tree::{BoxId, BoxKind, LayoutBox, TableSectionKind},
     css::values::parse_length_percentage,
-    inline::{ColorRgba, InlineLayoutOptions, InlineSpan, PaintColor, ShapedLine},
-    style::{BreakInside, CaptionSide, TextAlign, WritingMode},
+    inline::{
+        ColorRgba, InlineLayoutOptions, InlineSpan, PaintColor, ShapedLine, parse_css_paint_color,
+    },
+    style::{
+        BorderCollapse, BreakInside, CaptionSide, ComputedStyle, TableLayout, TextAlign,
+        VerticalAlign, Visibility, WritingMode,
+    },
 };
 
 use super::{
@@ -24,6 +29,46 @@ pub(super) struct TableBand {
     pub(super) table: BoxId,
     pub(super) first_row: usize,
     pub(super) repeated: bool,
+    pub(super) is_footer: bool,
+}
+
+#[derive(Clone)]
+pub(super) struct TableStyleParams {
+    pub(super) layout: TableLayout,
+    pub(super) h_gap: f32,
+    pub(super) v_gap: f32,
+    pub(super) table_border: Option<(PaintColor, f32)>,
+}
+
+impl TableStyleParams {
+    pub(super) fn from_style(style: &ComputedStyle) -> Self {
+        let collapse = style.border_collapse() == BorderCollapse::Collapse;
+        let (h_gap, v_gap) = if collapse {
+            (0.0, 0.0)
+        } else {
+            style.border_spacing_pt()
+        };
+        let bw = style
+            .border_width
+            .block_start
+            .max(style.border_width.block_end)
+            .max(style.border_width.inline_start)
+            .max(style.border_width.inline_end);
+        let table_border = (bw > 0.0).then(|| {
+            let bc = style
+                .border_color
+                .as_deref()
+                .and_then(parse_css_paint_color)
+                .unwrap_or_else(|| PaintColor::rgb(190, 198, 210));
+            (bc, bw)
+        });
+        Self {
+            layout: style.table_layout(),
+            h_gap,
+            v_gap,
+            table_border,
+        }
+    }
 }
 
 /// Extracted table children separated into captions, column width hints, and row sections.
@@ -274,7 +319,51 @@ impl Paginator<'_> {
         pad: f32,
         sections: &[&[RawTableCell]],
         col_width_hints: &[Option<f32>],
+        table_layout: TableLayout,
     ) -> Vec<f32> {
+        if table_layout == TableLayout::Fixed {
+            let mut widths = vec![0.0_f32; total_cols];
+            let mut fixed_sum = 0.0_f32;
+            let mut flex_indices = Vec::new();
+            for (i, slot) in widths.iter_mut().enumerate().take(total_cols) {
+                if let Some(hint) = col_width_hints.get(i).copied().flatten() {
+                    let w = hint.max(16.0);
+                    *slot = w;
+                    fixed_sum += w;
+                } else {
+                    flex_indices.push(i);
+                }
+            }
+            if flex_indices.is_empty() {
+                if fixed_sum > table_w && fixed_sum > 0.0 {
+                    let scale = table_w / fixed_sum;
+                    for w in &mut widths {
+                        *w *= scale;
+                    }
+                }
+                return widths;
+            }
+            let min_flex_total = flex_indices.len() as f32 * 16.0;
+            let used_fixed = if fixed_sum + min_flex_total > table_w && fixed_sum > 0.0 {
+                let target_fixed = (table_w - min_flex_total).max(table_w * 0.2);
+                let scale = target_fixed / fixed_sum;
+                for (i, slot) in widths.iter_mut().enumerate().take(total_cols) {
+                    if col_width_hints.get(i).copied().flatten().is_some() {
+                        *slot *= scale;
+                    }
+                }
+                target_fixed
+            } else {
+                fixed_sum
+            };
+            let rem_w = (table_w - used_fixed).max(0.0);
+            let share = (rem_w / flex_indices.len() as f32).max(16.0);
+            for &i in &flex_indices {
+                widths[i] = share;
+            }
+            return widths;
+        }
+
         let mut min_w = vec![32.0_f32; total_cols];
         let mut pref_w = vec![32.0_f32; total_cols];
         let max_single = (table_w * 0.65).max(48.0);
@@ -455,6 +544,7 @@ impl Paginator<'_> {
         lines: &[ShapedLine],
         base_x: f32,
         is_top: bool,
+        table_id: usize,
     ) {
         if lines.is_empty() {
             return;
@@ -462,8 +552,9 @@ impl Paginator<'_> {
         if !is_top {
             self.current.cursor_y += 3.0;
         }
+        let tag = SemanticTag::TableCaption { table: table_id };
         for line in lines {
-            self.emit_line_at(line, base_x, self.current.cursor_y, &SemanticTag::Paragraph);
+            self.emit_line_at(line, base_x, self.current.cursor_y, &tag);
             self.current.cursor_y += line.line_height_pt;
         }
         if is_top {
@@ -602,6 +693,7 @@ impl Paginator<'_> {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn emit_table_band(
         &mut self,
         section: &MeasuredTableSection<'_>,
@@ -610,15 +702,18 @@ impl Paginator<'_> {
         base_x: f32,
         col_widths: &[f32],
         pad: f32,
+        params: &TableStyleParams,
     ) {
         if rows.is_empty() {
             return;
         }
+        let h_gap = params.h_gap;
+        let v_gap = params.v_gap;
         let mut col_offsets = Vec::with_capacity(col_widths.len() + 1);
         let mut x_acc = 0.0_f32;
         for &cw in col_widths {
             col_offsets.push(x_acc);
-            x_acc += cw;
+            x_acc += cw + h_gap;
         }
         col_offsets.push(x_acc);
 
@@ -627,7 +722,7 @@ impl Paginator<'_> {
         let mut acc = 0.0_f32;
         for r in rows.clone() {
             y_offsets.push(acc);
-            acc += section.row_heights[r];
+            acc += section.row_heights[r] + v_gap;
         }
         let band_h = acc;
         if !band.repeated {
@@ -641,16 +736,21 @@ impl Paginator<'_> {
             self.current.cursor_y = band_start_y;
         }
 
+        let mark_footer = band.is_footer && !band.repeated;
+        let mut footer_rows_marked: std::collections::BTreeSet<usize> =
+            std::collections::BTreeSet::new();
         for cell in &section.cells {
             if !rows.contains(&cell.row) {
                 continue;
             }
             let end_col = (cell.col + cell.colspan).min(col_widths.len());
-            let cell_x = base_x + col_offsets[cell.col];
-            let cell_w: f32 = col_widths[cell.col..end_col].iter().sum();
+            let cell_x = base_x + h_gap + col_offsets[cell.col];
+            let cell_w: f32 = col_widths[cell.col..end_col].iter().sum::<f32>()
+                + h_gap * end_col.saturating_sub(cell.col + 1) as f32;
             let cell_y = band_start_y + y_offsets[cell.row - rows.start];
             let end_row = (cell.row + cell.rowspan).min(rows.end);
-            let cell_h: f32 = section.row_heights[cell.row..end_row].iter().sum();
+            let cell_h: f32 = section.row_heights[cell.row..end_row].iter().sum::<f32>()
+                + v_gap * end_row.saturating_sub(cell.row + 1) as f32;
             let cell_box = self.tree.get(cell.box_id).clone();
             if !band.repeated && cell_box.html_id.is_some() {
                 let saved_y = self.current.cursor_y;
@@ -663,11 +763,33 @@ impl Paginator<'_> {
                 .style
                 .background_color
                 .as_deref()
-                .and_then(crate::inline::parse_css_paint_color)
+                .and_then(parse_css_paint_color)
                 .or_else(|| cell.is_header.then(|| PaintColor::rgb(240, 243, 248)));
+            let cell_bw = cell_box
+                .style
+                .border_width
+                .block_start
+                .max(cell_box.style.border_width.block_end)
+                .max(cell_box.style.border_width.inline_start)
+                .max(cell_box.style.border_width.inline_end);
+            let stroke = if cell_bw > 0.0 {
+                let bc = cell_box
+                    .style
+                    .border_color
+                    .as_deref()
+                    .and_then(parse_css_paint_color)
+                    .or_else(|| params.table_border.as_ref().map(|(c, _)| c.clone()))
+                    .unwrap_or_else(|| PaintColor::rgb(190, 198, 210));
+                Some((bc, cell_bw))
+            } else if let Some((ref tc, tw)) = params.table_border {
+                Some((tc.clone(), tw))
+            } else {
+                Some((PaintColor::rgb(190, 198, 210), 0.5))
+            };
+            let logical_row = band.first_row + cell.row;
             let cell_tag = SemanticTag::StructuredTableCell(TableCellTag {
                 table: band.table.0,
-                row: band.first_row + cell.row,
+                row: logical_row,
                 column: cell.col,
                 colspan: cell.colspan,
                 rowspan: cell.rowspan,
@@ -676,29 +798,70 @@ impl Paginator<'_> {
                 repeated: band.repeated,
             });
             let has_text = cell.lines.iter().any(|line| !line.runs.is_empty());
-            self.current.items.push(TaggedDrawItem {
-                tag: if has_text {
-                    SemanticTag::Artifact
+            if cell_box.style.visibility() == Visibility::Visible {
+                let rect_tag = if has_text {
+                    if mark_footer {
+                        footer_rows_marked.insert(logical_row);
+                        SemanticTag::TableFooterBackground {
+                            table: band.table.0,
+                            row: logical_row,
+                        }
+                    } else {
+                        SemanticTag::Artifact
+                    }
                 } else {
                     cell_tag.clone()
-                },
-                item: DrawItem::Rect {
-                    rect: RectPt {
-                        x: cell_x,
-                        y: cell_y,
-                        w: cell_w,
-                        h: cell_h,
+                };
+                self.current.items.push(TaggedDrawItem {
+                    tag: rect_tag,
+                    item: DrawItem::Rect {
+                        rect: RectPt {
+                            x: cell_x,
+                            y: cell_y,
+                            w: cell_w,
+                            h: cell_h,
+                        },
+                        fill,
+                        stroke,
                     },
-                    fill,
-                    stroke: Some((PaintColor::rgb(190, 198, 210), 0.5)),
-                },
-            });
+                });
+            }
+            let content_h: f32 = cell.lines.iter().map(|l| l.line_height_pt).sum();
+            let inner_h = (cell_h - pad * 2.0).max(0.0);
+            let y_shift = match cell_box.style.vertical_align() {
+                VerticalAlign::Middle => ((inner_h - content_h) * 0.5).max(0.0),
+                VerticalAlign::Bottom => (inner_h - content_h).max(0.0),
+                _ => 0.0,
+            };
             let saved_y = self.current.cursor_y;
-            self.current.cursor_y = cell_y + pad;
+            self.current.cursor_y = cell_y + pad + y_shift;
             for line in &cell.lines {
                 self.emit_shaped_line(line, cell_x + pad, &cell_tag);
             }
             self.current.cursor_y = saved_y;
+        }
+        if mark_footer {
+            for r in rows.clone() {
+                let logical_row = band.first_row + r;
+                if !footer_rows_marked.contains(&logical_row) {
+                    self.current.items.push(TaggedDrawItem {
+                        tag: SemanticTag::TableFooterBackground {
+                            table: band.table.0,
+                            row: logical_row,
+                        },
+                        item: DrawItem::Rect {
+                            rect: RectPt {
+                                x: 0.0,
+                                y: 0.0,
+                                w: 0.0,
+                                h: 0.0,
+                            },
+                            fill: None,
+                            stroke: None,
+                        },
+                    });
+                }
+            }
         }
         self.current.cursor_y = band_start_y + band_h;
         self.current.has_content = true;
@@ -713,6 +876,7 @@ impl Paginator<'_> {
             avail_w,
         );
         let table_x_offset = box_x - self.current.content_x();
+        let params = TableStyleParams::from_style(&b.style);
 
         let mut parts = self.collect_table_parts(b, table_w);
         if parts.header_rows.is_empty()
@@ -728,22 +892,26 @@ impl Paginator<'_> {
         let (raw_body, body_cols) = self.place_table_section_grid(&parts.body_rows, false);
         let (raw_ftr, ftr_cols) = self.place_table_section_grid(&parts.footer_rows, false);
         let total_cols = hdr_cols.max(body_cols).max(ftr_cols).max(1);
+        let cols_avail_w =
+            (table_w - params.h_gap * (total_cols + 1) as f32).max(24.0 * total_cols as f32);
         self.merge_cell_width_hints(
             &mut parts.col_width_hints,
             &[&raw_hdr, &raw_body, &raw_ftr],
             total_cols,
-            table_w,
+            cols_avail_w,
         );
 
         let pad = 4.0_f32;
         let col_widths = self.compute_table_column_widths(
             total_cols,
-            table_w,
+            cols_avail_w,
             pad,
             &[&raw_hdr, &raw_body, &raw_ftr],
             &parts.col_width_hints,
+            params.layout,
         );
-        let actual_table_w: f32 = col_widths.iter().sum();
+        let actual_table_w: f32 =
+            col_widths.iter().sum::<f32>() + params.h_gap * (total_cols + 1) as f32;
 
         let hdr_sec = self.measure_table_section(&parts.header_rows, raw_hdr, &col_widths, pad);
         let body_sec = self.measure_table_section(&parts.body_rows, raw_body, &col_widths, pad);
@@ -772,10 +940,14 @@ impl Paginator<'_> {
             .sum();
 
         let body_groups = compute_row_groups(body_sec.row_ids.len(), &body_sec.cells);
-        let header_h: f32 = hdr_sec.row_heights.iter().sum();
-        let body_h: f32 = body_sec.row_heights.iter().sum();
-        let footer_h: f32 = ftr_sec.row_heights.iter().sum();
-        let total_h = top_cap_h + header_h + body_h + footer_h + bottom_cap_h;
+        let v_gap = params.v_gap;
+        let header_h: f32 =
+            hdr_sec.row_heights.iter().sum::<f32>() + v_gap * hdr_sec.row_ids.len() as f32;
+        let body_h: f32 =
+            body_sec.row_heights.iter().sum::<f32>() + v_gap * body_sec.row_ids.len() as f32;
+        let footer_h: f32 =
+            ftr_sec.row_heights.iter().sum::<f32>() + v_gap * ftr_sec.row_ids.len() as f32;
+        let total_h = top_cap_h + v_gap + header_h + body_h + footer_h + bottom_cap_h;
 
         let fs = b.style.font_size_pt.clamp(6.0, 48.0);
         let mt = b
@@ -802,9 +974,11 @@ impl Paginator<'_> {
         } else {
             let first_body_h = body_groups
                 .first()
-                .map(|g| body_sec.row_heights[g.clone()].iter().sum::<f32>())
+                .map(|g| {
+                    body_sec.row_heights[g.clone()].iter().sum::<f32>() + v_gap * g.len() as f32
+                })
                 .unwrap_or(0.0);
-            let keep_start_h = top_cap_h + header_h + first_body_h;
+            let keep_start_h = top_cap_h + v_gap + header_h + first_body_h;
             if (!hdr_sec.cells.is_empty() || top_cap_h > 0.0)
                 && self.current.has_content
                 && keep_start_h > self.current.remaining_h()
@@ -817,13 +991,18 @@ impl Paginator<'_> {
 
         for lines in &top_cap_lines {
             let base_x = self.current.content_x() + table_x_offset;
-            self.emit_table_caption_lines(lines, base_x, true);
+            self.emit_table_caption_lines(lines, base_x, true, b.id.0);
+        }
+
+        if v_gap > 0.0 {
+            self.current.cursor_y += v_gap;
         }
 
         let header_band = TableBand {
             table: b.id,
             first_row: 0,
             repeated: false,
+            is_footer: false,
         };
         let repeat_band = TableBand {
             repeated: true,
@@ -835,6 +1014,7 @@ impl Paginator<'_> {
         };
         let footer_band = TableBand {
             first_row: hdr_sec.row_ids.len() + body_sec.row_ids.len(),
+            is_footer: true,
             ..header_band
         };
         let repeat_footer_band = TableBand {
@@ -850,6 +1030,7 @@ impl Paginator<'_> {
                 base_x,
                 &col_widths,
                 pad,
+                &params,
             );
         }
 
@@ -858,7 +1039,8 @@ impl Paginator<'_> {
             !ftr_sec.cells.is_empty() && (header_h + footer_h) < self.current.content_h() * 0.75;
         let mut emitted_on_page = false;
         for group in body_groups {
-            let group_h: f32 = body_sec.row_heights[group.clone()].iter().sum();
+            let group_h: f32 = body_sec.row_heights[group.clone()].iter().sum::<f32>()
+                + v_gap * group.len() as f32;
             let reserve = if repeat_ftr { footer_h } else { 0.0 };
             if (group_h + reserve) > self.current.remaining_h() && self.current.has_content {
                 if repeat_ftr && emitted_on_page {
@@ -870,9 +1052,13 @@ impl Paginator<'_> {
                         base_x,
                         &col_widths,
                         pad,
+                        &params,
                     );
                 }
                 self.advance_column_or_page();
+                if v_gap > 0.0 {
+                    self.current.cursor_y += v_gap;
+                }
                 if repeat_hdr && header_h < self.current.content_h() * 0.5 {
                     let base_x = self.current.content_x() + table_x_offset;
                     self.emit_table_band(
@@ -882,17 +1068,29 @@ impl Paginator<'_> {
                         base_x,
                         &col_widths,
                         pad,
+                        &params,
                     );
                 }
             }
             let base_x = self.current.content_x() + table_x_offset;
-            self.emit_table_band(&body_sec, group, body_band, base_x, &col_widths, pad);
+            self.emit_table_band(
+                &body_sec,
+                group,
+                body_band,
+                base_x,
+                &col_widths,
+                pad,
+                &params,
+            );
             emitted_on_page = true;
         }
 
         if !ftr_sec.cells.is_empty() {
             if footer_h > self.current.remaining_h() && self.current.has_content {
                 self.advance_column_or_page();
+                if v_gap > 0.0 {
+                    self.current.cursor_y += v_gap;
+                }
                 if repeat_hdr && header_h < self.current.content_h() * 0.5 {
                     let base_x = self.current.content_x() + table_x_offset;
                     self.emit_table_band(
@@ -902,6 +1100,7 @@ impl Paginator<'_> {
                         base_x,
                         &col_widths,
                         pad,
+                        &params,
                     );
                 }
             }
@@ -913,6 +1112,7 @@ impl Paginator<'_> {
                 base_x,
                 &col_widths,
                 pad,
+                &params,
             );
         }
 
@@ -922,7 +1122,7 @@ impl Paginator<'_> {
                 self.advance_column_or_page();
             }
             let base_x = self.current.content_x() + table_x_offset;
-            self.emit_table_caption_lines(lines, base_x, false);
+            self.emit_table_caption_lines(lines, base_x, false, b.id.0);
         }
 
         self.current.cursor_y += if mb > 0.0 { mb } else { 6.0 };
