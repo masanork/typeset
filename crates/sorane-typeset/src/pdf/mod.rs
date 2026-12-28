@@ -120,6 +120,149 @@ impl Default for PdfOptions {
     }
 }
 
+/// Extended PDF document metadata embedded in `/Info` and XMP (`dc:creator`, `dc:description`,
+/// `pdf:Keywords`, `xmp:CreatorTool`, and document identifier) without changing [`PdfOptions`]'s
+/// stable v1 struct layout.
+#[non_exhaustive]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PdfMetadata {
+    /// Document authors (`/Author`, XMP `dc:creator`).
+    #[serde(default)]
+    pub authors: Vec<String>,
+    /// Document subject or abstract description (`/Subject`, XMP `dc:description`).
+    #[serde(default)]
+    pub subject: Option<String>,
+    /// Document keywords (`/Keywords`, XMP `pdf:Keywords`).
+    #[serde(default)]
+    pub keywords: Vec<String>,
+    /// Authoring application identifier (`/Creator`, XMP `xmp:CreatorTool`).
+    #[serde(default)]
+    pub creator: Option<String>,
+    /// Optional stable document identifier embedded in XMP/trailer metadata.
+    #[serde(default)]
+    pub document_id: Option<String>,
+}
+
+impl PdfMetadata {
+    /// Construct empty PDF metadata.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Extract fallback PDF metadata from standard HTML `<meta>` tags
+    /// (`author`, `description`/`subject`, `keywords`, `generator`, `document-id`/`doc-id`).
+    pub fn from_dom(dom: &crate::dom::Dom) -> Self {
+        let mut authors = Vec::new();
+        for raw in dom.meta_contents("author") {
+            for part in raw.split([';', '\n']) {
+                let t = part.trim();
+                if !t.is_empty() && !authors.iter().any(|a| a == t) {
+                    authors.push(t.to_owned());
+                }
+            }
+        }
+        let subject = dom
+            .meta_content("description")
+            .or_else(|| dom.meta_content("subject"));
+        let mut keywords = Vec::new();
+        for raw in dom.meta_contents("keywords") {
+            for part in raw.split([',', ';', '\n']) {
+                let t = part.trim();
+                if !t.is_empty() && !keywords.iter().any(|k| k == t) {
+                    keywords.push(t.to_owned());
+                }
+            }
+        }
+        let creator = dom.meta_content("generator");
+        let document_id = dom
+            .meta_content("document-id")
+            .or_else(|| dom.meta_content("doc-id"))
+            .or_else(|| dom.meta_content("dcterms.identifier"));
+        Self {
+            authors,
+            subject,
+            keywords,
+            creator,
+            document_id,
+        }
+    }
+
+    /// Fill any empty/`None` fields in `self` from `fallback`.
+    pub fn with_fallback(mut self, fallback: &Self) -> Self {
+        if self.authors.is_empty() {
+            self.authors = fallback.authors.clone();
+        }
+        if self.subject.as_deref().is_none_or(|s| s.trim().is_empty()) {
+            self.subject = fallback.subject.clone();
+        }
+        if self.keywords.is_empty() {
+            self.keywords = fallback.keywords.clone();
+        }
+        if self.creator.as_deref().is_none_or(|s| s.trim().is_empty()) {
+            self.creator = fallback.creator.clone();
+        }
+        if self
+            .document_id
+            .as_deref()
+            .is_none_or(|s| s.trim().is_empty())
+        {
+            self.document_id = fallback.document_id.clone();
+        }
+        self
+    }
+
+    /// Append an author name.
+    pub fn with_author(mut self, author: impl Into<String>) -> Self {
+        let s = author.into();
+        let trimmed = s.trim();
+        if !trimmed.is_empty() {
+            self.authors.push(trimmed.to_owned());
+        }
+        self
+    }
+
+    /// Set the document subject / description.
+    pub fn with_subject(mut self, subject: impl Into<String>) -> Self {
+        let s = subject.into();
+        let trimmed = s.trim();
+        if !trimmed.is_empty() {
+            self.subject = Some(trimmed.to_owned());
+        }
+        self
+    }
+
+    /// Replace or append keywords.
+    pub fn with_keywords(mut self, keywords: impl IntoIterator<Item = String>) -> Self {
+        for kw in keywords {
+            let trimmed = kw.trim();
+            if !trimmed.is_empty() {
+                self.keywords.push(trimmed.to_owned());
+            }
+        }
+        self
+    }
+
+    /// Set the authoring creator tool name.
+    pub fn with_creator(mut self, creator: impl Into<String>) -> Self {
+        let s = creator.into();
+        let trimmed = s.trim();
+        if !trimmed.is_empty() {
+            self.creator = Some(trimmed.to_owned());
+        }
+        self
+    }
+
+    /// Set an explicit document identifier.
+    pub fn with_document_id(mut self, document_id: impl Into<String>) -> Self {
+        let s = document_id.into();
+        let trimmed = s.trim();
+        if !trimmed.is_empty() {
+            self.document_id = Some(trimmed.to_owned());
+        }
+        self
+    }
+}
+
 fn page_trim_offset(page: &PageFragment) -> f32 {
     let bleed = page.bleed_pt.max(0.0);
     let marks_pad = if page.marks.any() { MARKS_PAD_PT } else { 0.0 };
@@ -575,6 +718,18 @@ pub fn render_pdf(
     fonts: &FontBundle,
     options: &PdfOptions,
 ) -> Result<Vec<u8>, TypesetError> {
+    render_pdf_with_metadata(tree, fonts, options, &PdfMetadata::default())
+}
+
+/// Render a paginated [`FragmentTree`] into deterministic PDF bytes with explicit [`PdfMetadata`]
+/// (`/Author`, `/Subject`, `/Keywords`, `/Creator`, and document identifier) embedded in `/Info`
+/// and XMP metadata streams.
+pub fn render_pdf_with_metadata(
+    tree: &FragmentTree,
+    fonts: &FontBundle,
+    options: &PdfOptions,
+    metadata: &PdfMetadata,
+) -> Result<Vec<u8>, TypesetError> {
     if fonts.is_empty() {
         return Err(TypesetError::NoFontsLoaded);
     }
@@ -626,6 +781,50 @@ pub fn render_pdf(
         .or_else(|| is_ua1.then(|| "und".to_owned()));
     if let Some(ref lang) = effective_lang {
         meta = meta.language(lang.clone());
+    }
+    let authors: Vec<String> = metadata
+        .authors
+        .iter()
+        .map(|a| a.trim())
+        .filter(|a| !a.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if !authors.is_empty() {
+        meta = meta.authors(authors);
+    }
+    if let Some(subject) = metadata
+        .subject
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        meta = meta.description(subject.to_owned());
+    }
+    let keywords: Vec<String> = metadata
+        .keywords
+        .iter()
+        .map(|k| k.trim())
+        .filter(|k| !k.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if !keywords.is_empty() {
+        meta = meta.keywords(keywords);
+    }
+    if let Some(creator) = metadata
+        .creator
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+    {
+        meta = meta.creator(creator.to_owned());
+    }
+    if let Some(document_id) = metadata
+        .document_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|d| !d.is_empty())
+    {
+        meta = meta.document_id(document_id.to_owned());
     }
     if is_validated {
         // Fixed deterministic date (zero wall-clock dependency) required by PDF/A and PDF/X.

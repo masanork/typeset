@@ -1171,8 +1171,13 @@ pub struct HorizontalTextPolicy {
 
 impl From<&crate::style::ComputedStyle> for HorizontalTextPolicy {
     fn from(style: &crate::style::ComputedStyle) -> Self {
+        let line_break = if style.overflow_wrap() == crate::style::OverflowWrap::Anywhere {
+            LineBreak::Anywhere
+        } else {
+            style.line_break
+        };
         Self {
-            line_break: style.line_break,
+            line_break,
             spacing_trim: if style.space_all {
                 TextSpacingTrim::SpaceAll
             } else {

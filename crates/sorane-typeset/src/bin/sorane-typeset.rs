@@ -27,7 +27,7 @@ use sorane_mark::{
 use sorane_typeset::{
     font::{FontBundle, FontRole},
     layout::{DrawItem, FragmentTree, PageFragment, SemanticTag, TableCellTag, paginate_document},
-    pdf::{PdfOptions, render_pdf},
+    pdf::{PdfMetadata, PdfOptions, render_pdf_with_metadata},
     prepare_document,
     wasm::parse_pdf_standard,
     webpub::{
@@ -86,6 +86,11 @@ CSS & PDF options:
       --extra-css FILE              Append extra stylesheet (repeatable)
       --title TEXT                  PDF metadata title
       --lang LANG                   PDF metadata RFC 3066 language tag
+      --author TEXT                 PDF metadata author (repeatable)
+      --subject TEXT                PDF metadata subject / description
+      --keywords LIST               PDF metadata keywords (comma-separated, repeatable)
+      --creator TEXT                PDF metadata creator tool name
+      --document-id ID              PDF metadata document identifier
       --no-tagged                   Disable Tagged PDF (/StructTreeRoot)
       --no-links                    Disable clickable PDF link annotations
       --pdf-standard default|pdf-a2b|pdf-a4|pdf-x4|pdf-ua1|pdf-a2b-ua1
@@ -145,6 +150,7 @@ struct CliConfig {
     allow_safe_html: bool,
     no_print_styles: bool,
     pdf: PdfOptions,
+    pdf_metadata: PdfMetadata,
 }
 
 impl Default for CliConfig {
@@ -175,6 +181,7 @@ impl Default for CliConfig {
             allow_safe_html: false,
             no_print_styles: false,
             pdf: PdfOptions::default(),
+            pdf_metadata: PdfMetadata::default(),
         }
     }
 }
@@ -354,6 +361,31 @@ where
                     return Err("--output-intent-name must not be empty".to_owned());
                 }
                 cfg.pdf.output_intent_name = Some(val);
+            }
+            "--author" => {
+                let val = next_value(&mut args, "--author")?;
+                cfg.pdf_metadata = cfg.pdf_metadata.with_author(val);
+            }
+            "--subject" => {
+                let val = next_value(&mut args, "--subject")?;
+                cfg.pdf_metadata = cfg.pdf_metadata.with_subject(val);
+            }
+            "--keywords" => {
+                let val = next_value(&mut args, "--keywords")?;
+                let parts: Vec<String> = val
+                    .split([',', ';'])
+                    .map(|s| s.trim().to_owned())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                cfg.pdf_metadata = cfg.pdf_metadata.with_keywords(parts);
+            }
+            "--creator" => {
+                let val = next_value(&mut args, "--creator")?;
+                cfg.pdf_metadata = cfg.pdf_metadata.with_creator(val);
+            }
+            "--document-id" => {
+                let val = next_value(&mut args, "--document-id")?;
+                cfg.pdf_metadata = cfg.pdf_metadata.with_document_id(val);
             }
             other => return Err(format!("unknown option: {other}\n\n{USAGE}")),
         }
@@ -1276,10 +1308,15 @@ fn run() -> Result<(), String> {
             if cfg.strict_layout && effective_pdf.title.is_none() {
                 effective_pdf.title = doc.dom.title();
             }
+            let effective_meta = cfg
+                .pdf_metadata
+                .clone()
+                .with_fallback(&PdfMetadata::from_dom(&doc.dom));
             let pdf_bytes = if cfg.check {
                 Vec::new()
             } else {
-                render_pdf(&tree, &effective_fonts, &effective_pdf).map_err(|e| e.to_string())?
+                render_pdf_with_metadata(&tree, &effective_fonts, &effective_pdf, &effective_meta)
+                    .map_err(|e| e.to_string())?
             };
             (tree, pdf_bytes)
         }

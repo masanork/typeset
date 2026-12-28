@@ -449,7 +449,7 @@ fn apply_matched_decls(
     matched: &[MatchedDecl<'_>],
 ) -> ComputedStyle {
     let mut style = ComputedStyle::inherit_from(parent_style);
-    let mut winners: BTreeMap<&str, &str> = BTreeMap::new();
+    let mut winners: BTreeMap<&str, (&str, bool)> = BTreeMap::new();
 
     // Collapse to winning declaration per property name in ascending cascade priority order.
     for m in matched {
@@ -458,12 +458,13 @@ fn apply_matched_decls(
                 .custom_properties
                 .insert(m.decl.name.clone(), m.decl.value.clone());
         } else {
-            winners.insert(m.decl.name.as_str(), m.decl.value.as_str());
+            let is_author = matches!(m.priority.important_origin, 1 | 2);
+            winners.insert(m.decl.name.as_str(), (m.decl.value.as_str(), is_author));
         }
     }
 
     // Pass 1: resolve font-size and writing-mode before dependent/physical-to-logical mappings.
-    if let Some(&raw_fs) = winners.get("font-size") {
+    if let Some(&(raw_fs, is_author)) = winners.get("font-size") {
         let resolved = resolve_vars(raw_fs, &style.custom_properties);
         if let Some(pt) =
             resolve_font_size_pt(&resolved, parent_style.font_size_pt, root_font_size_pt)
@@ -471,9 +472,15 @@ fn apply_matched_decls(
             && pt > 0.0
         {
             style.font_size_pt = pt.clamp(0.5, 1000.0);
+            if is_author {
+                style.custom_properties.insert(
+                    "--sorane-local-font-size-explicit".to_owned(),
+                    "1".to_owned(),
+                );
+            }
         }
     }
-    if let Some(&raw_wm) = winners.get("writing-mode") {
+    if let Some(&(raw_wm, _)) = winners.get("writing-mode") {
         let resolved = resolve_vars(raw_wm, &style.custom_properties);
         style.writing_mode = parse_writing_mode(&resolved, style.writing_mode);
     }
@@ -481,10 +488,19 @@ fn apply_matched_decls(
     let wm = style.writing_mode;
     let fs = style.font_size_pt;
 
-    // Physical and logical margins can target the same edge. Apply these in
-    // cascade order so the UA paragraph block gap cannot override margin: 0.
+    // Physical and logical margins/borders can target the same edge. Apply these in
+    // cascade order so later shorthands/longhands override earlier ones accurately.
     let is_margin = |name: &str| name == "margin" || name.starts_with("margin-");
-    for m in matched.iter().filter(|m| is_margin(&m.decl.name)) {
+    let is_border = |name: &str| {
+        (name == "border" || name.starts_with("border-"))
+            && !name.ends_with("-radius")
+            && name != "border-collapse"
+            && name != "border-spacing"
+    };
+    for m in matched
+        .iter()
+        .filter(|m| is_margin(&m.decl.name) || is_border(&m.decl.name))
+    {
         let val = resolve_vars(&m.decl.value, &style.custom_properties);
         apply_property(&mut style, &m.decl.name, &val, wm, fs, root_font_size_pt);
     }
@@ -492,8 +508,8 @@ fn apply_matched_decls(
     // Pass 2: apply all remaining declarations in deterministic BTreeMap key order,
     // except apply shorthands before longhands by checking shorthands first.
     let mut deferred_longhands: Vec<(&str, &str)> = Vec::new();
-    for (&name, &raw_val) in &winners {
-        if is_margin(name) || matches!(name, "font-size" | "writing-mode") {
+    for (&name, &(raw_val, _)) in &winners {
+        if is_margin(name) || is_border(name) || matches!(name, "font-size" | "writing-mode") {
             continue;
         }
         if is_shorthand(name) {
@@ -1226,8 +1242,12 @@ fn apply_property(
 
         // Border widths, style, radius, and colors
         "border" => {
+            mark_explicit_border(style);
             if let Some(bs) = extract_border_style_token(trimmed) {
                 style.border_style = bs;
+                for side in ["top", "right", "bottom", "left"] {
+                    set_side_border_style(style, side, bs);
+                }
                 if bs == BorderStyle::None {
                     style.border_width = LogicalEdges::uniform(0.0);
                 }
@@ -1236,16 +1256,101 @@ fn apply_property(
                 style.border_width = LogicalEdges::uniform(pt);
             }
             if let Some(col) = extract_color_token(trimmed) {
-                style.border_color = Some(col);
+                style.border_color = Some(col.clone());
+                for side in ["top", "right", "bottom", "left"] {
+                    set_side_border_color(style, side, &col);
+                }
             }
         }
-        "border-style"
-        | "border-top-style"
-        | "border-right-style"
-        | "border-bottom-style"
-        | "border-left-style" => {
+        "border-style" => {
+            mark_explicit_border(style);
             if let Some(bs) = extract_border_style_token(trimmed) {
                 style.border_style = bs;
+                for side in ["top", "right", "bottom", "left"] {
+                    set_side_border_style(style, side, bs);
+                }
+                if bs == BorderStyle::None {
+                    style.border_width = LogicalEdges::uniform(0.0);
+                }
+            }
+        }
+        "border-top-style" | "border-right-style" | "border-bottom-style" | "border-left-style" => {
+            mark_explicit_border(style);
+            let side = &name["border-".len()..name.len() - "-style".len()];
+            if let Some(bs) = extract_border_style_token(trimmed) {
+                style.border_style = bs;
+                set_side_border_style(style, side, bs);
+                if bs == BorderStyle::None {
+                    set_physical_edge(wm, &mut style.border_width, side, 0.0);
+                }
+            }
+        }
+        "border-top-width" | "border-right-width" | "border-bottom-width" | "border-left-width" => {
+            mark_explicit_border(style);
+            let side = &name["border-".len()..name.len() - "-width".len()];
+            if let Some(pt) = parse_border_width_pt(trimmed, fs, root_fs) {
+                set_physical_edge(wm, &mut style.border_width, side, pt);
+            }
+        }
+        "border-collapse" => {
+            let lower = trimmed.to_ascii_lowercase();
+            if matches!(lower.as_str(), "collapse" | "separate") {
+                style
+                    .custom_properties
+                    .insert("--sorane-border-collapse".to_owned(), lower);
+            }
+        }
+        "border-spacing" => {
+            if let Some(pt) =
+                parse_length_or_math(trimmed, fs, root_fs).and_then(|l| l.to_pt(fs, root_fs, None))
+                && pt.is_finite()
+                && pt >= 0.0
+            {
+                style
+                    .custom_properties
+                    .insert("--sorane-border-spacing".to_owned(), format!("{pt}"));
+            }
+        }
+        "vertical-align" => {
+            let lower = trimmed.to_ascii_lowercase();
+            let norm = match lower.as_str() {
+                "middle" => Some("middle"),
+                "bottom" | "text-bottom" => Some("bottom"),
+                "baseline" => Some("baseline"),
+                "top" | "text-top" => Some("top"),
+                _ => None,
+            };
+            if let Some(v) = norm {
+                style
+                    .custom_properties
+                    .insert("--sorane-local-vertical-align".to_owned(), v.to_owned());
+            }
+        }
+        "overflow-wrap" | "word-wrap" => {
+            let lower = trimmed.to_ascii_lowercase();
+            let norm = match lower.as_str() {
+                "anywhere" => Some("anywhere"),
+                "break-word" => Some("break-word"),
+                "normal" => Some("normal"),
+                _ => None,
+            };
+            if let Some(v) = norm {
+                style
+                    .custom_properties
+                    .insert("--sorane-overflow-wrap".to_owned(), v.to_owned());
+            }
+        }
+        "word-break" => {
+            let lower = trimmed.to_ascii_lowercase();
+            let norm = match lower.as_str() {
+                "break-all" | "break-word" => Some("break-word"),
+                "normal" | "keep-all" => Some("normal"),
+                _ => None,
+            };
+            if let Some(v) = norm {
+                style
+                    .custom_properties
+                    .insert("--sorane-overflow-wrap".to_owned(), v.to_owned());
             }
         }
         "border-radius" => {
@@ -1312,17 +1417,26 @@ fn apply_property(
             }
         }
         "border-color" => {
+            mark_explicit_border(style);
             style.border_color = Some(trimmed.to_owned());
+            for side in ["top", "right", "bottom", "left"] {
+                set_side_border_color(style, side, trimmed);
+            }
         }
         "border-inline-start-color" => {
+            mark_explicit_border(style);
             let col = trimmed.to_owned();
+            let phys = logical_to_physical_side(wm, "inline-start");
+            set_side_border_color(style, phys, &col);
             if style.border_color.is_none() {
                 style.border_color = Some(col.clone());
             }
             style.border_inline_start_color = Some(col);
         }
         "border-left-color" => {
+            mark_explicit_border(style);
             let col = trimmed.to_owned();
+            set_side_border_color(style, "left", &col);
             if !wm.is_vertical() {
                 if style.border_color.is_none() {
                     style.border_color = Some(col.clone());
@@ -1333,7 +1447,9 @@ fn apply_property(
             }
         }
         "border-top-color" => {
+            mark_explicit_border(style);
             let col = trimmed.to_owned();
+            set_side_border_color(style, "top", &col);
             if wm.is_vertical() {
                 if style.border_color.is_none() {
                     style.border_color = Some(col.clone());
@@ -1343,11 +1459,21 @@ fn apply_property(
                 style.border_color = Some(col);
             }
         }
-        "border-right-color"
-        | "border-bottom-color"
-        | "border-block-start-color"
-        | "border-block-end-color"
-        | "border-inline-end-color" => {
+        "border-right-color" => {
+            mark_explicit_border(style);
+            set_side_border_color(style, "right", trimmed);
+            style.border_color = Some(trimmed.to_owned());
+        }
+        "border-bottom-color" => {
+            mark_explicit_border(style);
+            set_side_border_color(style, "bottom", trimmed);
+            style.border_color = Some(trimmed.to_owned());
+        }
+        "border-block-start-color" | "border-block-end-color" | "border-inline-end-color" => {
+            mark_explicit_border(style);
+            let logical = &name["border-".len()..name.len() - "-color".len()];
+            let phys = logical_to_physical_side(wm, logical);
+            set_side_border_color(style, phys, trimmed);
             style.border_color = Some(trimmed.to_owned());
         }
         "background-color" => {
@@ -1377,6 +1503,7 @@ fn apply_property(
             }
         }
         "border-width" => {
+            mark_explicit_border(style);
             if let Some([t, r, b, l]) = parse_box_shorthand_4(trimmed) {
                 style.border_width = map_physical_edges_to_logical(
                     wm,
@@ -1390,35 +1517,56 @@ fn apply_property(
             }
         }
         "border-block-start" => {
+            mark_explicit_border(style);
+            let phys = logical_to_physical_side(wm, "block-start");
             if let Some(bs) = extract_border_style_token(trimmed) {
                 style.border_style = bs;
+                set_side_border_style(style, phys, bs);
+                if bs == BorderStyle::None {
+                    style.border_width.block_start = 0.0;
+                }
             }
             if let Some(pt) = parse_border_width_pt(trimmed, fs, root_fs) {
                 style.border_width.block_start = pt;
             }
             if let Some(col) = extract_color_token(trimmed) {
+                set_side_border_color(style, phys, &col);
                 style.border_color = Some(col);
             }
         }
         "border-block-end" => {
+            mark_explicit_border(style);
+            let phys = logical_to_physical_side(wm, "block-end");
             if let Some(bs) = extract_border_style_token(trimmed) {
                 style.border_style = bs;
+                set_side_border_style(style, phys, bs);
+                if bs == BorderStyle::None {
+                    style.border_width.block_end = 0.0;
+                }
             }
             if let Some(pt) = parse_border_width_pt(trimmed, fs, root_fs) {
                 style.border_width.block_end = pt;
             }
             if let Some(col) = extract_color_token(trimmed) {
+                set_side_border_color(style, phys, &col);
                 style.border_color = Some(col);
             }
         }
         "border-inline-start" => {
+            mark_explicit_border(style);
+            let phys = logical_to_physical_side(wm, "inline-start");
             if let Some(bs) = extract_border_style_token(trimmed) {
                 style.border_style = bs;
+                set_side_border_style(style, phys, bs);
+                if bs == BorderStyle::None {
+                    style.border_width.inline_start = 0.0;
+                }
             }
             if let Some(pt) = parse_border_width_pt(trimmed, fs, root_fs) {
                 style.border_width.inline_start = pt;
             }
             if let Some(col) = extract_color_token(trimmed) {
+                set_side_border_color(style, phys, &col);
                 if style.border_color.is_none() {
                     style.border_color = Some(col.clone());
                 }
@@ -1426,25 +1574,38 @@ fn apply_property(
             }
         }
         "border-inline-end" => {
+            mark_explicit_border(style);
+            let phys = logical_to_physical_side(wm, "inline-end");
             if let Some(bs) = extract_border_style_token(trimmed) {
                 style.border_style = bs;
+                set_side_border_style(style, phys, bs);
+                if bs == BorderStyle::None {
+                    style.border_width.inline_end = 0.0;
+                }
             }
             if let Some(pt) = parse_border_width_pt(trimmed, fs, root_fs) {
                 style.border_width.inline_end = pt;
             }
             if let Some(col) = extract_color_token(trimmed) {
+                set_side_border_color(style, phys, &col);
                 style.border_color = Some(col);
             }
         }
         "border-top" | "border-right" | "border-bottom" | "border-left" => {
+            mark_explicit_border(style);
             let side = &name["border-".len()..];
             if let Some(bs) = extract_border_style_token(trimmed) {
                 style.border_style = bs;
+                set_side_border_style(style, side, bs);
+                if bs == BorderStyle::None {
+                    set_physical_edge(wm, &mut style.border_width, side, 0.0);
+                }
             }
             if let Some(pt) = parse_border_width_pt(trimmed, fs, root_fs) {
                 set_physical_edge(wm, &mut style.border_width, side, pt);
             }
             if let Some(col) = extract_color_token(trimmed) {
+                set_side_border_color(style, side, &col);
                 let is_inline_start =
                     (!wm.is_vertical() && side == "left") || (wm.is_vertical() && side == "top");
                 if is_inline_start {
@@ -1731,15 +1892,104 @@ fn apply_property(
     }
 }
 
+fn mark_explicit_border(style: &mut ComputedStyle) {
+    style
+        .custom_properties
+        .insert("--sorane-local-border-explicit".to_owned(), "1".to_owned());
+}
+
+fn border_style_keyword(bs: BorderStyle) -> &'static str {
+    match bs {
+        BorderStyle::Solid => "solid",
+        BorderStyle::Dashed => "dashed",
+        BorderStyle::Dotted => "dotted",
+        BorderStyle::Double => "double",
+        BorderStyle::None => "none",
+    }
+}
+
+fn set_side_border_style(style: &mut ComputedStyle, side: &str, bs: BorderStyle) {
+    let key = match side {
+        "top" => "--sorane-local-border-top-style",
+        "right" => "--sorane-local-border-right-style",
+        "bottom" => "--sorane-local-border-bottom-style",
+        "left" => "--sorane-local-border-left-style",
+        _ => return,
+    };
+    style
+        .custom_properties
+        .insert(key.to_owned(), border_style_keyword(bs).to_owned());
+}
+
+fn set_side_border_color(style: &mut ComputedStyle, side: &str, color: &str) {
+    let key = match side {
+        "top" => "--sorane-local-border-top-color",
+        "right" => "--sorane-local-border-right-color",
+        "bottom" => "--sorane-local-border-bottom-color",
+        "left" => "--sorane-local-border-left-color",
+        _ => return,
+    };
+    style
+        .custom_properties
+        .insert(key.to_owned(), color.to_owned());
+}
+
+fn logical_to_physical_side(wm: WritingMode, logical: &str) -> &'static str {
+    match (wm, logical) {
+        (WritingMode::HorizontalTb, "block-start") => "top",
+        (WritingMode::HorizontalTb, "block-end") => "bottom",
+        (WritingMode::HorizontalTb, "inline-start") => "left",
+        (WritingMode::HorizontalTb, "inline-end") => "right",
+        (WritingMode::VerticalRl, "block-start") => "right",
+        (WritingMode::VerticalRl, "block-end") => "left",
+        (WritingMode::VerticalRl, "inline-start") => "top",
+        (WritingMode::VerticalRl, "inline-end") => "bottom",
+        (WritingMode::VerticalLr, "block-start") => "left",
+        (WritingMode::VerticalLr, "block-end") => "right",
+        (WritingMode::VerticalLr, "inline-start") => "top",
+        (WritingMode::VerticalLr, "inline-end") => "bottom",
+        _ => "top",
+    }
+}
+
 pub(super) fn extract_color_token(raw: &str) -> Option<String> {
+    let lower_all = raw.to_ascii_lowercase();
+    for prefix in [
+        "rgba(",
+        "rgb(",
+        "device-cmyk(",
+        "cmyk(",
+        "spot(",
+        "hsla(",
+        "hsl(",
+    ] {
+        if let Some(start) = lower_all.find(prefix)
+            && let Some(rel_end) = raw[start..].find(')')
+        {
+            return Some(raw[start..=start + rel_end].trim().to_owned());
+        }
+    }
     for tok in raw.split_whitespace() {
         let lower = tok.to_ascii_lowercase();
         if lower.starts_with('#')
-            || lower.starts_with("rgb(")
-            || lower.starts_with("rgba(")
             || matches!(
                 lower.as_str(),
-                "black" | "white" | "red" | "gray" | "grey" | "blue" | "green"
+                "black"
+                    | "white"
+                    | "red"
+                    | "gray"
+                    | "grey"
+                    | "blue"
+                    | "green"
+                    | "silver"
+                    | "navy"
+                    | "teal"
+                    | "maroon"
+                    | "olive"
+                    | "purple"
+                    | "orange"
+                    | "yellow"
+                    | "transparent"
             )
         {
             return Some(tok.to_owned());
@@ -1815,7 +2065,7 @@ fn apply_font_variant_tokens(
     *target = canonicalize_features(target);
 }
 
-fn extract_border_style_token(raw: &str) -> Option<BorderStyle> {
+pub(super) fn extract_border_style_token(raw: &str) -> Option<BorderStyle> {
     for tok in raw.split_ascii_whitespace() {
         match tok.to_ascii_lowercase().as_str() {
             "solid" => return Some(BorderStyle::Solid),

@@ -959,7 +959,24 @@ impl Paginator<'_> {
         let box_right_offset = (self.current.content_w() - box_left_offset - box_w).max(0.0);
         let max_w = (box_w - pl - pr).max(32.0);
         let lh_mult = resolve_line_height_mult(b.style.line_height.as_deref(), code_fs, 1.35);
-        let lines = layout_inline_spans(&spans, max_w, TextAlign::Left, Some(lh_mult), self.fonts);
+        let mut pre_policy = HorizontalTextPolicy::from(&b.style);
+        if b.style.white_space == "pre-wrap"
+            || b.style.overflow_wrap() != crate::style::OverflowWrap::Normal
+        {
+            pre_policy.line_break = crate::style::LineBreak::Anywhere;
+        }
+        let lines = layout_inline_spans_with_policy(
+            &spans,
+            max_w,
+            InlineLayoutOptions {
+                align: TextAlign::Left,
+                align_last: b.style.text_align_last,
+                line_height_override: Some(lh_mult),
+                first_line_indent_pt: 0.0,
+            },
+            pre_policy,
+            self.fonts,
+        );
         let box_h: f32 = lines.iter().map(|l| l.line_height_pt).sum::<f32>() + pt + pb;
 
         if self.current.has_content

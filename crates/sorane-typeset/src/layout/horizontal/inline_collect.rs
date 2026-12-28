@@ -277,11 +277,7 @@ impl Paginator<'_> {
                 t.clone()
             };
             let font_size_pt = if ctx.in_pre {
-                if b.style.font_size_pt >= 10.5 {
-                    8.5
-                } else {
-                    b.style.font_size_pt.clamp(6.5, 24.0)
-                }
+                b.style.font_size_pt.clamp(6.0, 24.0)
             } else {
                 b.style.font_size_pt.clamp(6.0, 48.0)
             };
