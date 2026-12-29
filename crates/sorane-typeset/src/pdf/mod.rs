@@ -1154,7 +1154,9 @@ pub fn render_pdf_with_metadata(
 
             match &tagged.item {
                 DrawItem::Rect { rect, fill, stroke } => {
-                    if rect.w > 0.0 && rect.h > 0.0 {
+                    // `krilla::surface::Surface::draw_path` falls back to a solid black fill
+                    // when both `fill` and `stroke` are `None`. Skip unpainted rectangles.
+                    if rect.w > 0.0 && rect.h > 0.0 && (fill.is_some() || stroke.is_some()) {
                         let mut pb = PathBuilder::new();
                         if let Some(r) = Rect::from_xywh(rect.x, rect.y, rect.w, rect.h) {
                             pb.push_rect(r);
@@ -1174,7 +1176,7 @@ pub fn render_pdf_with_metadata(
                     fill,
                     stroke,
                 } => {
-                    if rect.w > 0.0 && rect.h > 0.0 {
+                    if rect.w > 0.0 && rect.h > 0.0 && (fill.is_some() || stroke.is_some()) {
                         let mut pb = PathBuilder::new();
                         push_rounded_rect_path(&mut pb, *rect, *radius_pt);
                         if let Some(path) = pb.finish() {
@@ -1214,7 +1216,7 @@ pub fn render_pdf_with_metadata(
                     fill,
                     stroke,
                 } => {
-                    if !commands.is_empty() {
+                    if !commands.is_empty() && (fill.is_some() || stroke.is_some()) {
                         let mut pb = PathBuilder::new();
                         let mut all_finite = true;
                         for cmd in commands {
