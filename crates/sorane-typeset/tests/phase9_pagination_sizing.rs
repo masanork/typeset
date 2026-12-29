@@ -660,3 +660,182 @@ fn tall_grid_container_paginates_by_row_across_pages() {
 
     rasterize_all_pages(&pdf);
 }
+
+#[test]
+fn alias_cascade_break_inside_auto_overrides_page_break_inside_avoid() {
+    let fonts = load_test_fonts();
+    let rows: String = (1..=14)
+        .map(|i| format!("<tr><td>ROW_{i:02}</td><td>Cell content for row {i}</td></tr>"))
+        .collect();
+    let html = format!(
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+<style>
+@page {{ size: 320pt 220pt; margin: 24pt; }}
+body {{ font-size: 9pt; margin: 0; }}
+table {{ break-inside: avoid; page-break-inside: avoid; border-collapse: collapse; width: 100%; }}
+thead {{ display: table-header-group; }}
+table {{ break-inside: auto; }}
+th, td {{ border: 0.5pt solid #cbd5e1; padding: 3pt 4pt; }}
+</style>
+</head>
+<body>
+  <h2>Table Heading</h2>
+  <p>Intro paragraph placed above the multi-page table.</p>
+  <table>
+    <thead><tr><th>ID</th><th>Description</th></tr></thead>
+    <tbody>{rows}</tbody>
+  </table>
+</body>
+</html>"#
+    );
+
+    let doc = sorane_typeset::prepare_document(&html, &[]);
+    let table_box = doc
+        .box_tree
+        .boxes
+        .iter()
+        .find(|b| matches!(b.kind, sorane_typeset::box_tree::BoxKind::Table))
+        .expect("table box");
+    assert_eq!(
+        table_box.style.break_inside,
+        sorane_typeset::style::BreakInside::Auto,
+        "later break-inside: auto must override earlier page-break-inside: avoid"
+    );
+
+    let (tree, pdf) = render_html_to_pdf(&html, &[], &fonts, &PdfOptions::default()).unwrap();
+    let find_pages = |needle: &str| -> Vec<usize> {
+        tree.pages
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                p.items.iter().any(
+                    |ti| matches!(&ti.item, DrawItem::TextRun { text, .. } if text.contains(needle)),
+                )
+            })
+            .map(|(i, _)| i)
+            .collect()
+    };
+    let r1 = find_pages("ROW_01");
+    let r14 = find_pages("ROW_14");
+    assert!(
+        r1.contains(&0),
+        "table should start immediately on page 1 instead of being pushed to page 2 (ROW_01={r1:?}, total_pages={})",
+        tree.pages.len()
+    );
+    assert!(
+        r14.iter().any(|&p| p >= 1),
+        "table should continue onto page 2+ (ROW_14={r14:?}, total_pages={})",
+        tree.pages.len()
+    );
+    rasterize_all_pages(&pdf);
+}
+
+#[test]
+fn multipage_avoid_table_and_tall_block_start_in_place() {
+    let fonts = load_test_fonts();
+    let long_rows: String = (1..=18)
+        .map(|i| format!("<tr><td>LROW_{i:02}</td><td>Long table body line {i}</td></tr>"))
+        .collect();
+    let short_rows: String = (1..=4)
+        .map(|i| format!("<tr><td>SROW_{i:02}</td><td>Short table line {i}</td></tr>"))
+        .collect();
+    let tall_paras: String = (1..=20)
+        .map(|i| format!("<p>TALL_P_{i:02}: Paragraph inside an oversized avoid block.</p>"))
+        .collect();
+
+    let table_html = format!(
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+<style>
+@page {{ size: 320pt 220pt; margin: 24pt; }}
+body {{ font-size: 9pt; margin: 0; }}
+p {{ margin: 0 0 6pt 0; }}
+table {{ break-inside: avoid; page-break-inside: avoid; border-collapse: collapse; width: 100%; }}
+thead {{ display: table-header-group; }}
+th, td {{ border: 0.5pt solid #cbd5e1; padding: 3pt 4pt; }}
+</style>
+</head>
+<body>
+  <h2>Long Table Section</h2>
+  <p>Lead text before oversized table.</p>
+  <table>
+    <thead><tr><th>ID</th><th>Long Header</th></tr></thead>
+    <tbody>{long_rows}</tbody>
+  </table>
+  <p>Filler before short table 1.</p>
+  <p>Filler before short table 2.</p>
+  <p>Filler before short table 3.</p>
+  <p>Filler before short table 4.</p>
+  <table>
+    <thead><tr><th>ID</th><th>Short Header</th></tr></thead>
+    <tbody>{short_rows}</tbody>
+  </table>
+</body>
+</html>"#
+    );
+
+    let (tree, pdf) = render_html_to_pdf(&table_html, &[], &fonts, &PdfOptions::default()).unwrap();
+    let find_pages = |tree: &sorane_typeset::layout::FragmentTree, needle: &str| -> Vec<usize> {
+        tree.pages
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                p.items
+                    .iter()
+                    .any(|ti| matches!(&ti.item, DrawItem::TextRun { text, .. } if text.contains(needle)))
+            })
+            .map(|(i, _)| i)
+            .collect()
+    };
+
+    assert!(
+        find_pages(&tree, "LROW_01").contains(&0),
+        "oversized table (>1 page) must start on page 1 even with break-inside: avoid"
+    );
+    assert!(
+        find_pages(&tree, "Long Header").iter().any(|&p| p >= 1),
+        "oversized table must repeat its thead on continuation pages"
+    );
+    let s1 = find_pages(&tree, "SROW_01");
+    let s4 = find_pages(&tree, "SROW_04");
+    assert_eq!(s1.len(), 1);
+    assert_eq!(s4.len(), 1);
+    assert_eq!(
+        s1[0], s4[0],
+        "short table (<=1 page) with break-inside: avoid must stay unbroken on one page"
+    );
+    rasterize_all_pages(&pdf);
+
+    let tall_html = format!(
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+<style>
+@page {{ size: 320pt 220pt; margin: 24pt; }}
+body {{ font-size: 9pt; margin: 0; }}
+p {{ margin: 0 0 6pt 0; }}
+.tall {{ break-inside: avoid; border: 1pt solid #94a3b8; padding: 6pt; }}
+</style>
+</head>
+<body>
+  <h2>Tall Block Heading</h2>
+  <p>Intro text before an oversized avoid block.</p>
+  <div class="tall">{tall_paras}</div>
+</body>
+</html>"#
+    );
+    let (tall_tree, tall_pdf) =
+        render_html_to_pdf(&tall_html, &[], &fonts, &PdfOptions::default()).unwrap();
+    assert!(
+        find_pages(&tall_tree, "TALL_P_01").contains(&0),
+        "oversized break-inside: avoid div (>1 page) should start in place instead of leaving page 1 nearly blank"
+    );
+    assert!(
+        find_pages(&tall_tree, "TALL_P_20").iter().any(|&p| p >= 1),
+        "oversized break-inside: avoid div should continue onto page 2+"
+    );
+    rasterize_all_pages(&tall_pdf);
+}

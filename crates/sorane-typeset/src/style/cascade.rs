@@ -443,6 +443,16 @@ fn resolve_element_style(
     style
 }
 
+fn canonical_alias_property(name: &str) -> &str {
+    match name {
+        "page-break-before" => "break-before",
+        "page-break-after" => "break-after",
+        "page-break-inside" => "break-inside",
+        "-webkit-box-decoration-break" => "box-decoration-break",
+        other => other,
+    }
+}
+
 fn apply_matched_decls(
     parent_style: &ComputedStyle,
     root_font_size_pt: f32,
@@ -451,7 +461,9 @@ fn apply_matched_decls(
     let mut style = ComputedStyle::inherit_from(parent_style);
     let mut winners: BTreeMap<&str, (&str, bool)> = BTreeMap::new();
 
-    // Collapse to winning declaration per property name in ascending cascade priority order.
+    // Collapse to winning declaration per canonical property name in ascending cascade priority order.
+    // Legacy aliases (e.g. `page-break-inside`) share the same slot as their standard property
+    // (`break-inside`) so a higher-priority standard declaration is never clobbered alphabetically.
     for m in matched {
         if m.decl.name.starts_with("--") {
             style
@@ -459,7 +471,10 @@ fn apply_matched_decls(
                 .insert(m.decl.name.clone(), m.decl.value.clone());
         } else {
             let is_author = matches!(m.priority.important_origin, 1 | 2);
-            winners.insert(m.decl.name.as_str(), (m.decl.value.as_str(), is_author));
+            winners.insert(
+                canonical_alias_property(m.decl.name.as_str()),
+                (m.decl.value.as_str(), is_author),
+            );
         }
     }
 

@@ -2576,6 +2576,7 @@ impl<'a> Paginator<'a> {
             && b.style.column_count.is_none()
             && b.style.float == FloatValue::None
             && !matches!(b.tag.as_deref(), Some("html" | "body" | "main" | "article"))
+            && !(matches!(b.kind, BoxKind::Table) && !self.doc.reading_progression.is_vertical())
             && b.kind.is_block_level();
 
         if should_guard_avoid {
@@ -2601,23 +2602,47 @@ impl<'a> Paginator<'a> {
 
     #[inline(never)]
     fn layout_box_guarded(&mut self, b: &LayoutBox, indent_pt: f32) {
-        let snap = self.begin_speculative();
+        let snap_retry = self.begin_speculative();
+        let snap_fallback = self.begin_speculative();
+        let snap_completed_len = self.completed.len();
+        let snap_items_len = self.current.items.len();
         let start_page = self.current.page_number;
         let start_col = self.current.col_index;
         self.layout_box_inner(b, indent_pt);
         if self.current.page_number > start_page || self.current.col_index != start_col {
-            self.restore(snap);
-            self.end_speculative();
+            let in_place_used_start_page = self
+                .completed
+                .get(snap_completed_len)
+                .map_or(self.current.items.len() > snap_items_len, |p| {
+                    p.fragment.items.len() > snap_items_len
+                });
+            self.restore(snap_retry);
             if self.doc.reading_progression.is_vertical() {
                 let pn = self.current.page_name.clone();
                 self.start_new_page(pn, false);
             } else {
                 self.advance_column_or_page();
             }
+            let retry_page = self.current.page_number;
+            let retry_col = self.current.col_index;
             self.in_avoid_retry = true;
             self.layout_box_inner(b, indent_pt);
             self.in_avoid_retry = false;
+            let retry_still_split =
+                self.current.page_number > retry_page || self.current.col_index != retry_col;
+            if retry_still_split && in_place_used_start_page {
+                self.restore(snap_fallback);
+                self.end_speculative();
+                self.end_speculative();
+                self.in_avoid_retry = true;
+                self.layout_box_inner(b, indent_pt);
+                self.in_avoid_retry = false;
+            } else {
+                self.end_speculative();
+                self.end_speculative();
+            }
         } else {
+            self.end_speculative();
             self.end_speculative();
         }
     }
