@@ -359,3 +359,89 @@ fn table_header_border_does_not_leak_as_inline_rounded_pill() {
         "table header cell borders must not emit inline RoundedRect pills around header text"
     );
 }
+
+#[test]
+fn table_cells_with_explicit_borders_and_no_background_do_not_fill_black() {
+    use std::sync::Arc;
+
+    use hayro::{
+        PixmapSettings, RenderCache, RenderSettings, hayro_interpret::InterpreterSettings,
+        hayro_syntax::Pdf, render, vello_cpu::color::palette::css::WHITE,
+    };
+    use sorane_typeset::{
+        layout::{DrawItem, SemanticTag},
+        pdf::{PdfOptions, render_pdf},
+    };
+
+    let mut bundle = FontBundle::new();
+    bundle
+        .add_font(FontRole::Regular, dejavu_sans_bytes(), 0)
+        .unwrap();
+
+    let css = r#"
+        @page { size: A5; margin: 15mm; }
+        table { width: 100%; border-collapse: collapse; }
+        th { border-top: 1pt solid #1c355e; border-bottom: 0.8pt solid #1c355e; background-color: #edf1f7; }
+        td { border-bottom: 0.4pt solid #cccccc; padding: 3mm 2mm; }
+    "#;
+    let html = r#"<!doctype html><html><body>
+        <table>
+            <thead><tr><th>Year</th><th>Event</th><th>Notes</th></tr></thead>
+            <tbody>
+                <tr><td>1969</td><td>JIS C 6220</td><td></td></tr>
+                <tr><td>1978</td><td>JIS C 6226</td><td>6,802 chars</td></tr>
+                <tr><td>1991</td><td>Unicode 1.0</td><td>7,161 chars</td></tr>
+                <tr><td>2023</td><td>MJ+</td><td>Approx. 70,000 chars</td></tr>
+            </tbody>
+        </table>
+    </body></html>"#;
+
+    let doc = prepare_document(html, &[css]);
+    let tree = paginate_document(&doc, &bundle).unwrap();
+    let noop_artifact_rects = tree.pages[0]
+        .items
+        .iter()
+        .filter(|it| {
+            matches!(it.tag, SemanticTag::Artifact)
+                && matches!(
+                    it.item,
+                    DrawItem::Rect {
+                        fill: None,
+                        stroke: None,
+                        ..
+                    }
+                )
+        })
+        .count();
+    assert_eq!(
+        noop_artifact_rects, 0,
+        "content-bearing table cells with explicit borders and no fill should not emit unpainted artifact rects"
+    );
+
+    let pdf_bytes = render_pdf(&tree, &bundle, &PdfOptions::default()).unwrap();
+    let pdf = Pdf::new(Arc::new(pdf_bytes)).expect("hayro should parse rendered PDF");
+    let pages = pdf.pages();
+    let cache = RenderCache::new();
+    let pixmap = render(
+        &pages[0],
+        &cache,
+        &InterpreterSettings::default(),
+        &RenderSettings::default(),
+        &PixmapSettings {
+            x_scale: 1.0,
+            y_scale: 1.0,
+            bg_color: WHITE,
+        },
+    );
+    let total_px = pixmap.data().len();
+    let very_dark_px = pixmap
+        .data()
+        .iter()
+        .filter(|px| px.r < 30 && px.g < 30 && px.b < 30)
+        .count();
+    let dark_ratio = very_dark_px as f32 / total_px.max(1) as f32;
+    assert!(
+        dark_ratio < 0.03,
+        "table cells with explicit borders and no background must not fall back to black fills (dark_ratio={dark_ratio:.4}, very_dark_px={very_dark_px}/{total_px})"
+    );
+}

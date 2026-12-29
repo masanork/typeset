@@ -1243,32 +1243,35 @@ impl Paginator<'_> {
             });
             let explicit_border = cell_box.style.has_explicit_border();
             if cell_box.style.visibility() == Visibility::Visible {
-                let rect_tag = if has_content {
-                    if mark_footer {
-                        footer_rows_marked.insert(logical_row);
-                        SemanticTag::TableFooterBackground {
-                            table: band.table.0,
-                            row: logical_row,
+                let rect_stroke = if explicit_border { None } else { stroke };
+                if fill.is_some() || rect_stroke.is_some() || !has_content || mark_footer {
+                    let rect_tag = if has_content {
+                        if mark_footer {
+                            footer_rows_marked.insert(logical_row);
+                            SemanticTag::TableFooterBackground {
+                                table: band.table.0,
+                                row: logical_row,
+                            }
+                        } else {
+                            SemanticTag::Artifact
                         }
                     } else {
-                        SemanticTag::Artifact
-                    }
-                } else {
-                    cell_tag.clone()
-                };
-                self.current.items.push(TaggedDrawItem {
-                    tag: rect_tag,
-                    item: DrawItem::Rect {
-                        rect: RectPt {
-                            x: cell_x,
-                            y: cell_y,
-                            w: cell_w,
-                            h: cell_h,
+                        cell_tag.clone()
+                    };
+                    self.current.items.push(TaggedDrawItem {
+                        tag: rect_tag,
+                        item: DrawItem::Rect {
+                            rect: RectPt {
+                                x: cell_x,
+                                y: cell_y,
+                                w: cell_w,
+                                h: cell_h,
+                            },
+                            fill,
+                            stroke: rect_stroke,
                         },
-                        fill,
-                        stroke: if explicit_border { None } else { stroke },
-                    },
-                });
+                    });
+                }
                 if explicit_border {
                     push_box_explicit_borders(
                         &mut self.current.items,
